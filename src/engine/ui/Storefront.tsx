@@ -1,174 +1,127 @@
 import Link from 'next/link';
-import { ArrowRight, ArrowUpRight, Search, ShoppingBag } from 'lucide-react';
-import type { CSSProperties } from 'react';
-import type { Collection, DesignTokens, PagePlan, Product, SectionConfig, StorefrontSnapshot, ThemeId } from '../types';
-import { AddToCart, CartCount, CartPage, CheckoutPage, ConfirmationPage, TrackingPage } from './commerce';
+import { ArrowRight, Award, Check, CheckCircle2, Feather, Heart, HeartHandshake, Instagram, Facebook, Leaf, Mail, MapPin, PackageCheck, Phone, Search, ShieldCheck, Sparkles, Star } from 'lucide-react';
+import type { CSSProperties, ReactNode } from 'react';
+import type { Collection, DesignTokens, Merchant, PagePlan, Product, SectionConfig, StorefrontConfig, StorefrontSnapshot } from '../types';
+import { CartPage, CheckoutPage, ConfirmationPage, TrackingPage } from './commerce';
 import { StoreImage } from './StoreImage';
-import { contrastRatio, readableInk } from '../validation';
+import { Catalog, FavoritesPage, ModernCareHeader, NewsletterForm, ProductCard, ProductDetailActions } from './ModernCareClient';
 import { formatMinorAmount } from '../money';
 
-type Props = { snapshot: StorefrontSnapshot; plan: PagePlan; basePath: string; demo: boolean };
+const path = (base: string, part: string) => `${base}${part === '/' ? '' : part}` || '/';
+const price = (product: Product) => formatMinorAmount(product.priceMinor, product.currency);
+const section = (plan: PagePlan, kind: SectionConfig['kind']) => plan.sections.find(item => item.kind === kind);
 
-function path(base: string, value: string): string {
-  return `${base}${value === '/' ? '' : value}` || '/';
-}
-
-function tokenStyle(tokens: DesignTokens): CSSProperties {
-  const secondaryInk = readableInk(tokens.secondary);
+function style(tokens: DesignTokens): CSSProperties {
   return {
-    '--sf-primary': tokens.primary, '--sf-secondary': tokens.secondary,
-    '--sf-accent': tokens.accent, '--sf-hover': tokens.hover,
-    '--sf-primary-ink': readableInk(tokens.primary), '--sf-accent-ink': readableInk(tokens.accent),
-    '--sf-secondary-ink': secondaryInk, '--sf-hover-ink': readableInk(tokens.hover),
-    '--sf-secondary-accent': contrastRatio(tokens.accent, tokens.secondary) >= 4.5 ? tokens.accent : secondaryInk,
-    '--sf-bg': tokens.background, '--sf-surface': tokens.surface,
-    '--sf-text': tokens.text, '--sf-muted': tokens.muted, '--sf-border': tokens.border,
-    '--sf-display': tokens.displayFont === 'serif' ? 'Georgia, Cambria, serif'
-      : tokens.displayFont === 'rounded' ? 'Trebuchet MS, Arial Rounded MT Bold, sans-serif'
-      : 'Arial, Helvetica, sans-serif',
-    '--sf-body': tokens.bodyFont === 'serif' ? 'Georgia, Cambria, serif' : 'Arial, Helvetica, sans-serif',
-    '--sf-heading-size': tokens.headingScale === 'large' ? 'clamp(40px, 4.8vw, 68px)' : 'clamp(34px, 4vw, 60px)',
-    '--sf-heading-weight': tokens.headingWeight === 'heavy' ? '900' : tokens.headingWeight === 'bold' ? '700' : '400',
-    '--sf-body-leading': tokens.bodyLineHeight === 'relaxed' ? '1.7' : '1.5',
-    '--sf-tracking': tokens.letterSpacing === 'tight' ? '-.055em' : '-.035em',
-    '--sf-radius': tokens.buttonShape === 'pill' ? '100px' : tokens.buttonShape === 'square' ? '0px' : tokens.radius === 'soft' ? '22px' : '3px',
-    '--sf-card-radius': tokens.radius === 'soft' ? '22px' : '3px',
-    '--sf-container': tokens.containerWidth === 'wide' ? '1500px' : '1380px',
-    '--sf-grid-gap': tokens.gridGap === 'compact' ? '16px' : '24px',
-    '--sf-border-width': tokens.borderWidth === 'strong' ? '2px' : '1px',
-    '--sf-shadow': tokens.shadow === 'soft' ? '0 15px 40px rgba(0,0,0,.07)' : 'none',
-    '--sf-motion': tokens.motion === 'none' ? '0ms' : tokens.motion === 'full' ? '350ms' : '200ms',
-    '--sf-image-motion': tokens.motion === 'none' ? '0ms' : tokens.motion === 'full' ? '800ms' : '450ms',
-    '--sf-section': tokens.density === 'compact' ? '72px' : '100px',
+    '--mc-page': tokens.background, '--mc-surface': tokens.surface, '--mc-soft': tokens.secondary,
+    '--mc-ink': tokens.text, '--mc-muted': tokens.muted, '--mc-border': tokens.border,
+    '--mc-accent': tokens.accent, '--mc-accent-hover': tokens.hover, '--mc-dark': tokens.primary,
+    '--mc-display': tokens.displayFont === 'serif' ? '"Playfair Display", "Cormorant Garamond", Georgia, serif' : tokens.displayFont === 'rounded' ? '"Trebuchet MS", sans-serif' : 'Arial, sans-serif',
+    '--mc-body': tokens.bodyFont === 'serif' ? 'Georgia, serif' : '"Plus Jakarta Sans", Arial, sans-serif',
+    '--mc-radius': tokens.radius === 'soft' ? '24px' : '5px',
+    '--mc-pill': tokens.buttonShape === 'square' ? '4px' : tokens.buttonShape === 'rounded' ? '12px' : '999px',
+    '--mc-space': tokens.density === 'compact' ? '64px' : '88px',
+    '--mc-width': tokens.containerWidth === 'wide' ? '1440px' : '1280px',
+    '--mc-gap': tokens.gridGap === 'compact' ? '18px' : '28px',
   } as CSSProperties;
 }
 
-function money(product: Product): string {
-  return formatMinorAmount(product.priceMinor, product.currency);
-}
-
-export function Storefront({ snapshot, plan, basePath, demo }: Props) {
+export function Storefront({ snapshot, plan, basePath, demo }: { snapshot: StorefrontSnapshot; plan: PagePlan; basePath: string; demo: boolean }) {
   const { merchant, config } = snapshot;
-  return (
-    <div className={`sf sf-${config.themeId}`} style={tokenStyle(config.tokens)}>
-      {demo && <div className="sf-demo-bar">Design preview · Products and checkout are demonstrations</div>}
-      <header className="sf-header">
-        <div className="sf-header-inner">
-          <Link className="sf-logo" href={path(basePath, '/')}>{merchant.logoText}</Link>
-          <nav className="sf-nav" aria-label="Main navigation">
-            {config.navigation.map(item => {
-              const active = item.href === '/shop'
-                ? ['shop', 'collection', 'product'].includes(plan.route.kind)
-                : item.href === `/${plan.route.kind}`;
-              return <Link key={item.href} href={path(basePath, item.href)} aria-current={active ? 'page' : undefined}>{item.label}</Link>;
-            })}
-          </nav>
-          <div className="sf-header-actions">
-            <Link href={path(basePath, '/search')} aria-label="Search products"><Search size={19} strokeWidth={1.7} /></Link>
-            <Link href={path(basePath, '/cart')} aria-label="Shopping bag"><ShoppingBag size={19} strokeWidth={1.7} /><CartCount storeId={merchant.id} /></Link>
-          </div>
-        </div>
-      </header>
-      {plan.route.kind === 'home' && <Home plan={plan} snapshot={snapshot} basePath={basePath} />}
-      {plan.route.kind === 'shop' && <Catalog plan={plan} basePath={basePath} themeId={config.themeId} />}
-      {plan.route.kind === 'collection' && <Catalog plan={plan} basePath={basePath} themeId={config.themeId} />}
-      {plan.route.kind === 'product' && plan.product && <ProductDetail product={plan.product} products={plan.products} basePath={basePath} themeId={config.themeId} />}
-      {plan.route.kind === 'about' && <About snapshot={snapshot} />}
-      {plan.route.kind === 'contact' && <Contact snapshot={snapshot} />}
-      {plan.route.kind === 'search' && <SearchResults plan={plan} basePath={basePath} themeId={config.themeId} />}
-      {plan.route.kind === 'cart' && <CartPage storeId={merchant.id} products={snapshot.products} basePath={basePath} />}
-      {plan.route.kind === 'checkout' && <CheckoutPage storeId={merchant.id} products={snapshot.products} basePath={basePath} demo={demo} />}
-      {plan.route.kind === 'confirmation' && <ConfirmationPage storeId={merchant.id} basePath={basePath} demo={demo} />}
-      {plan.route.kind === 'tracking' && <TrackingPage storeId={merchant.id} demo={demo} />}
-      {plan.route.kind === 'policy' && <SimplePage title={plan.title}><p>{plan.policy}</p></SimplePage>}
-      <footer className="sf-footer">
-        <div className="sf-footer-main">
-          <div><Link className="sf-footer-logo" href={path(basePath, '/')}>{merchant.logoText}</Link><p>{merchant.tagline}</p></div>
-          <div><span className="sf-footer-heading">Explore</span><Link href={path(basePath, '/shop')}>Shop all</Link><Link href={path(basePath, '/about')}>Our story</Link><Link href={path(basePath, '/contact')}>Contact</Link></div>
-          <div><span className="sf-footer-heading">Help</span><Link href={path(basePath, '/policies/shipping')}>Shipping</Link><Link href={path(basePath, '/policies/returns')}>Returns</Link><Link href={path(basePath, '/track-order')}>Track an order</Link></div>
-          <div><span className="sf-footer-heading">Get in touch</span><a href={`mailto:${merchant.email}`}>{merchant.email}</a>{merchant.location && <span>{merchant.location}</span>}</div>
-        </div>
-        <div className="sf-footer-bottom"><span>© {new Date().getFullYear()} {merchant.name}</span><div><Link href={path(basePath, '/policies/privacy')}>Privacy</Link><Link href={path(basePath, '/policies/terms')}>Terms</Link></div></div>
-      </footer>
-    </div>
-  );
+  return <div className="mc" style={style(config.tokens)}>
+    <ModernCareHeader merchant={merchant} collections={snapshot.collections} products={snapshot.products} announcements={config.announcements || []} basePath={basePath} />
+    {plan.route.kind === 'home' && <Home snapshot={snapshot} plan={plan} basePath={basePath} />}
+    {(plan.route.kind === 'shop' || plan.route.kind === 'collection') && <Shop plan={plan} snapshot={snapshot} basePath={basePath} />}
+    {plan.route.kind === 'product' && plan.product && <ProductPage product={plan.product} products={snapshot.products} collections={snapshot.collections} basePath={basePath} />}
+    {plan.route.kind === 'about' && <About merchant={merchant} config={config} basePath={basePath} />}
+    {plan.route.kind === 'contact' && <Contact merchant={merchant} />}
+    {plan.route.kind === 'search' && <SearchPage plan={plan} snapshot={snapshot} basePath={basePath} />}
+    {plan.route.kind === 'favorites' && <FavoritesPage storeId={merchant.id} products={snapshot.products} collections={snapshot.collections} basePath={basePath} />}
+    {plan.route.kind === 'cart' && <CartPage storeId={merchant.id} products={snapshot.products} basePath={basePath} />}
+    {plan.route.kind === 'checkout' && <CheckoutPage storeId={merchant.id} products={snapshot.products} basePath={basePath} demo={demo} />}
+    {plan.route.kind === 'confirmation' && <ConfirmationPage storeId={merchant.id} basePath={basePath} demo={demo} />}
+    {plan.route.kind === 'tracking' && <TrackingPage storeId={merchant.id} demo={demo} />}
+    {plan.route.kind === 'policy' && <SimplePage eyebrow="Client Care" title={plan.title}><p>{plan.policy}</p></SimplePage>}
+    <Footer merchant={merchant} config={config} collections={snapshot.collections} basePath={basePath} demo={demo} />
+  </div>;
 }
 
-function Home({ plan, snapshot, basePath }: { plan: PagePlan; snapshot: StorefrontSnapshot; basePath: string }) {
-  return <main>
-    {plan.sections.map(section => {
-      if (section.kind === 'hero') return <Hero key={section.id} section={section} themeId={plan.themeId} basePath={basePath} merchantName={snapshot.merchant.name} />;
-      if (section.kind === 'collections') return <Collections key={section.id} collections={plan.collections} title={section.title || 'Collections'} basePath={basePath} themeId={plan.themeId} />;
-      if (section.kind === 'featured') return <ProductSection key={section.id} products={plan.products} title={section.title || 'Featured'} basePath={basePath} themeId={plan.themeId} />;
-      if (section.kind === 'story') return <Story key={section.id} merchant={snapshot.merchant} section={section} basePath={basePath} />;
-      if (section.kind === 'announcement') return <div key={section.id} className="sf-announcement">{section.text}</div>;
-      return null;
-    })}
-  </main>;
+function Heading({ eyebrow, title, text, aside, centered = false }: { eyebrow: string; title: string; text?: string; aside?: ReactNode; centered?: boolean }) {
+  return <div className={`mc-section-heading ${centered ? 'mc-centered' : ''}`}><div><span className="mc-eyebrow">{eyebrow}</span><h2>{title}</h2></div>{text && <p>{text}</p>}{aside}</div>;
 }
-
-function Hero({ section, themeId, basePath, merchantName }: { section: SectionConfig; themeId: ThemeId; basePath: string; merchantName: string }) {
-  const lines = (section.title || '').split('\n');
-  const image = section.image || '';
-  if (themeId === 'precision') return <section className="sf-hero sf-hero-precision">
-    <div className="sf-hero-copy"><h1>{lines.map((line, index) => <span key={index}>{line}<br /></span>)}</h1><p>{section.text}</p><Link className="sf-button sf-button-light" href={path(basePath, '/shop')}>Explore the collection <ArrowUpRight size={18} /></Link></div>
-    <div className="sf-hero-image"><StoreImage src={image} alt="" fill priority sizes="(max-width: 760px) 100vw, 55vw" /></div>
-  </section>;
-  if (themeId === 'editorial') return <section className="sf-hero sf-hero-editorial">
-    <StoreImage src={image} alt="" fill priority sizes="100vw" />
-    <div className="sf-hero-copy"><h1>{lines.map((line, index) => <span key={index}>{line}<br /></span>)}</h1><p>{section.text}</p><Link className="sf-text-link sf-text-link-light" href={path(basePath, '/shop')}>Discover the collection <ArrowRight size={19} /></Link></div>
-    <span className="sf-hero-side">{merchantName}</span>
-  </section>;
-  return <section className="sf-hero sf-hero-playful">
-    <div className="sf-hero-copy"><h1>{lines.map((line, index) => <span key={index}>{line}<br /></span>)}</h1><p>{section.text}</p><Link className="sf-button" href={path(basePath, '/shop')}>Explore the collection <ArrowUpRight size={18} /></Link></div>
-    <div className="sf-hero-image"><StoreImage src={image} alt="" fill priority sizes="(max-width: 760px) 100vw, 50vw" /></div>
-  </section>;
+function Home({ snapshot, plan, basePath }: { snapshot: StorefrontSnapshot; plan: PagePlan; basePath: string }) {
+  return <main>{plan.sections.map(item => {
+    if (item.kind === 'hero') return <Hero key={item.id} item={item} merchant={snapshot.merchant} config={snapshot.config} basePath={basePath} />;
+    if (item.kind === 'collections') return <Categories key={item.id} item={item} collections={plan.collections} basePath={basePath} />;
+    if (item.kind === 'featured') return <Featured key={item.id} item={item} products={plan.products} collections={plan.collections} basePath={basePath} />;
+    if (item.kind === 'story') return <Story key={item.id} item={item} merchant={snapshot.merchant} config={snapshot.config} basePath={basePath} />;
+    if (item.kind === 'editorial') return <Editorial key={item.id} item={item} snapshot={snapshot} basePath={basePath} />;
+    if (item.kind === 'benefits') return <Benefits key={item.id} item={item} benefits={snapshot.config.benefits || []} />;
+    if (item.kind === 'reviews') return <Reviews key={item.id} item={item} merchant={snapshot.merchant} basePath={basePath} />;
+    if (item.kind === 'newsletter') return <Newsletter key={item.id} item={item} />;
+    if (item.kind === 'announcement') return <p key={item.id} className="mc-home-announcement">{item.text}</p>;
+    return null;
+  })}</main>;
 }
-
-function SectionHeading({ title, href, basePath }: { title: string; href?: string; basePath: string }) {
-  return <div className="sf-section-heading"><h2>{title}</h2>{href && <Link className="sf-text-link" href={path(basePath, href)}>View all <ArrowUpRight size={18} /></Link>}</div>;
+function Hero({ item, merchant, config, basePath }: { item: SectionConfig; merchant: Merchant; config: StorefrontConfig; basePath: string }) {
+  if (!item.image) return null;
+  return <section className="mc-hero-shell"><div className="mc-wrap"><div className="mc-hero"><StoreImage src={item.image} alt="Warmly lit childhood essentials" fill priority sizes="(max-width: 1280px) 100vw, 1280px" /><div className="mc-hero-shade" /><div className="mc-hero-content"><span className="mc-hero-kicker"><Sparkles size={15} /> {config.copy?.heroKicker || merchant.name}</span><h1>{item.title}</h1><p>{item.text}</p><div className="mc-hero-ctas"><Link className="mc-button mc-button-ivory" href={path(basePath, '/shop')}>Shop the collection <ArrowRight size={17} /></Link><Link className="mc-button mc-button-glass" href={path(basePath, '/shop?sort=newest')}>Explore new arrivals</Link></div>{Boolean(config.copy?.heroTrust?.length) && <div className="mc-hero-trust">{config.copy!.heroTrust!.map((point, index) => <span key={point}>{index === 0 ? <Leaf size={15} /> : index === 1 ? <ShieldCheck size={15} /> : null}{point}</span>)}</div>}</div></div></div></section>;
 }
-
-function Collections({ collections, title, basePath, themeId }: { collections: Collection[]; title: string; basePath: string; themeId: ThemeId }) {
-  return <section className={`sf-section sf-collections sf-collections-${themeId}`}><div className="sf-container"><SectionHeading title={title} basePath={basePath} href="/shop" /><div className="sf-collection-grid">{collections.map(item => <Link key={item.id} className="sf-collection-card" href={path(basePath, `/collections/${item.slug}`)}><div className="sf-collection-image"><StoreImage src={item.image} alt="" fill sizes="(max-width: 700px) 80vw, 33vw" /></div><div className="sf-collection-caption"><div><h3>{item.name}</h3><p>{item.description}</p></div><ArrowUpRight size={19} /></div></Link>)}</div></div></section>;
+function Categories({ item, collections, basePath }: { item: SectionConfig; collections: Collection[]; basePath: string }) {
+  return <section className="mc-section"><div className="mc-wrap"><Heading eyebrow="Thoughtful Curation" title={item.title || 'Featured Categories'} text={item.text} /><div className="mc-category-grid">{collections.slice(0, 6).map(category => <Link className="mc-category-card" key={category.id} href={path(basePath, `/shop?category=${category.slug}`)}><StoreImage src={category.image} alt={category.name} fill sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw" /><div className="mc-card-shade" /><div className="mc-category-copy"><span>{category.itemCount || 0} Items</span><h3>{category.name}</h3><p>{category.description}</p><div>Shop now <ArrowRight size={16} /></div></div></Link>)}</div></div></section>;
 }
-
-function ProductSection({ products, title, basePath, themeId }: { products: Product[]; title: string; basePath: string; themeId: ThemeId }) {
-  return <section className="sf-section sf-products"><div className="sf-container"><SectionHeading title={title} href="/shop" basePath={basePath} /><div className={`sf-product-grid sf-product-grid-${themeId}`}>{products.map(product => <ProductCard key={product.id} product={product} basePath={basePath} />)}</div></div></section>;
+function Featured({ item, products, collections, basePath }: { item: SectionConfig; products: Product[]; collections: Collection[]; basePath: string }) {
+  return <section className="mc-section mc-section-soft"><div className="mc-wrap"><Heading eyebrow="Bestselling Essentials" title={item.title || 'Little things, thoughtfully chosen.'} aside={<Link className="mc-heading-link" href={path(basePath, '/shop')}>View all curated essentials <ArrowRight size={16} /></Link>} /><div className="mc-product-grid">{products.slice(0, 4).map(product => <ProductCard key={product.id} product={product} collection={collections.find(collection => collection.id === product.collectionId)} basePath={basePath} />)}</div></div></section>;
 }
-
-function ProductCard({ product, basePath }: { product: Product; basePath: string }) {
-  return <article className="sf-product-card"><Link href={path(basePath, `/products/${product.slug}`)} className="sf-product-image"><StoreImage src={product.image} alt={product.name} fill sizes="(max-width: 700px) 50vw, 25vw" /></Link><div className="sf-product-info"><div><Link href={path(basePath, `/products/${product.slug}`)}><h3>{product.name}</h3></Link><span>{money(product)}</span></div><AddToCart storeId={product.storeId} product={product} /></div></article>;
+function Story({ item, merchant, config, basePath }: { item: SectionConfig; merchant: Merchant; config: StorefrontConfig; basePath: string }) {
+  const points = config.copy?.storyPoints || [];
+  return <section className="mc-section"><div className="mc-wrap mc-story-grid"><div className="mc-story-image"><StoreImage src={item.image || config.homepage.find(entry => entry.kind === 'hero')?.image || 'https://images.unsplash.com/photo-1555252333-9f8e92e65df9?auto=format&fit=crop&w=1600&q=85'} alt="Thoughtfully made childhood essentials" fill sizes="(max-width: 1024px) 100vw, 55vw" /><div className="mc-story-note"><span><Heart size={21} fill="currentColor" /></span><div><strong>Generational Heirlooms</strong><small>Designed to be loved and passed forward</small></div></div></div><div className="mc-story-copy"><span className="mc-eyebrow">Our Guiding Purpose</span><h2>{item.title}</h2><p className="mc-story-lead">{item.text}</p><p>{merchant.about}</p>{points.length > 0 && <div className="mc-story-points">{points.slice(0, 2).map((point, index) => <div key={point.title}>{index === 0 ? <Feather size={20} /> : <ShieldCheck size={20} />}<span><strong>{point.title}</strong><small>{point.text}</small></span></div>)}</div>}<Link className="mc-button mc-button-dark" href={path(basePath, '/about')}>Discover our story <ArrowRight size={17} /></Link></div></div></section>;
 }
-
-function Story({ merchant, section, basePath }: { merchant: StorefrontSnapshot['merchant']; section: SectionConfig; basePath: string }) {
-  return <section className="sf-story"><div className="sf-container sf-story-inner"><h2>{section.title}</h2><p>{section.text || merchant.about}</p><Link className="sf-text-link" href={path(basePath, '/about')}>Get to know us <ArrowUpRight size={18} /></Link></div></section>;
+function Editorial({ item, snapshot, basePath }: { item: SectionConfig; snapshot: StorefrontSnapshot; basePath: string }) {
+  const configured = snapshot.config.editorialCollections || [];
+  const cards = configured.length ? configured.map(entry => ({ ...entry, collection: snapshot.collections.find(collection => collection.id === entry.collectionId) })).filter(entry => entry.collection) : snapshot.collections.map(collection => ({ title: collection.name, description: collection.description, image: collection.image, tag: 'Curated Capsule', itemCount: collection.itemCount, collection }));
+  if (!cards.length) return null;
+  return <section className="mc-section"><div className="mc-wrap"><Heading eyebrow="Seasonal Editorial" title={item.title || 'Curated Collections'} text={item.text} centered /><div className="mc-editorial-grid">{cards.slice(0, 5).map((card, index) => <Link className={`mc-editorial-card mc-editorial-${index}`} key={`${card.collection?.id}-${index}`} href={path(basePath, `/shop?category=${card.collection?.slug}`)}><StoreImage src={card.image} alt={card.title} fill sizes="(max-width: 700px) 100vw, 50vw" /><div className="mc-card-shade" /><div className="mc-editorial-copy"><span>{card.tag}{index < 2 && card.itemCount ? ` • ${card.itemCount} Items` : ''}</span><h3>{card.title}</h3><p>{card.description}</p><div>{index < 2 ? 'Explore collection' : 'Shop capsule'} <ArrowRight size={15} /></div></div></Link>)}</div></div></section>;
 }
-
-function Catalog({ plan, basePath, themeId }: { plan: PagePlan; basePath: string; themeId: ThemeId }) {
-  return <main><div className={`sf-page-intro sf-page-intro-${themeId}`}><div className="sf-container"><h1>{plan.title}</h1><p>{plan.collection?.description || 'Discover the full collection.'}</p></div></div><div className="sf-container sf-catalog"><div className="sf-catalog-bar"><span>{plan.products.length} products</span><Link href={path(basePath, '/shop')}>All products</Link></div>{plan.products.length ? <div className={`sf-product-grid sf-product-grid-${themeId}`}>{plan.products.map(product => <ProductCard key={product.id} product={product} basePath={basePath} />)}</div> : <p className="sf-empty">There are no products here yet.</p>}</div></main>;
+function Benefits({ item, benefits }: { item: SectionConfig; benefits: { title: string; description: string }[] }) {
+  if (!benefits.length) return null;
+  const icons = [CheckCircle2, ShieldCheck, PackageCheck, HeartHandshake];
+  return <section className="mc-section mc-section-soft"><div className="mc-wrap"><Heading eyebrow="The Maison Standard" title={item.title || 'Why Shop With Us'} text={item.text} centered /><div className="mc-benefit-grid">{benefits.slice(0, 4).map((benefit, index) => { const Icon = icons[index]; return <div className="mc-benefit" key={benefit.title}><span className="mc-benefit-icon"><Icon size={22} /></span><div><h3>{benefit.title}</h3><p>{benefit.description}</p></div><small>0{index + 1} / STANDARD</small></div>; })}</div></div></section>;
 }
-
-function ProductDetail({ product, products, basePath, themeId }: { product: Product; products: Product[]; basePath: string; themeId: ThemeId }) {
-  const related = products.filter(p => p.id !== product.id).slice(0, 3);
-  return <main><div className={`sf-container sf-detail sf-detail-${themeId}`}><div className="sf-detail-gallery"><div className="sf-detail-image"><StoreImage src={product.image} alt={product.name} fill priority sizes="(max-width: 760px) 100vw, 55vw" /></div></div><div className="sf-detail-info"><Link className="sf-back-link" href={path(basePath, '/shop')}>← Back to shop</Link><h1>{product.name}</h1><div className="sf-detail-price">{money(product)}</div><p>{product.description}</p><div className="sf-detail-rule" /><p className="sf-stock">{product.available ? '● Available now' : 'Currently unavailable'}</p><AddToCart storeId={product.storeId} product={product} large /><div className="sf-detail-note">Shipping and payment details are confirmed at checkout.</div></div></div>{related.length > 0 && <ProductSection products={related} title="You may also like" basePath={basePath} themeId={themeId} />}</main>;
+function Reviews({ item, merchant, basePath }: { item: SectionConfig; merchant: Merchant; basePath: string }) {
+  if (!merchant.testimonials?.length) return null;
+  return <section className="mc-section"><div className="mc-wrap"><Heading eyebrow="Shared Stories" title={item.title || 'Words from Our Families'} text={item.text} centered /><div className="mc-review-grid">{merchant.testimonials.slice(0, 4).map(review => <blockquote className="mc-review" key={review.id}><div className="mc-review-top"><span aria-label={`${review.rating} out of 5 stars`}>{Array.from({ length: Math.min(5, review.rating) }, (_, index) => <Star key={index} size={16} fill="currentColor" />)}</span>{review.verified && <small><Check size={13} /> Verified Patron</small>}</div><p>“{review.quote}”</p><footer><div>{review.avatar && <StoreImage src={review.avatar} alt={review.author} width={40} height={40} />}<span><strong>{review.author}</strong><small>{review.role} • {review.location}</small></span></div>{review.productSlug && <Link href={path(basePath, `/products/${review.productSlug}`)}>Re: {review.productName}</Link>}</footer></blockquote>)}</div></div></section>;
 }
-
-function About({ snapshot }: { snapshot: StorefrontSnapshot }) {
-  const image = snapshot.config.homepage.find(section => section.kind === 'hero')?.image;
-  return <main className="sf-about"><div className="sf-container sf-about-grid"><div className="sf-about-copy"><h1>Our story</h1><p className="sf-about-lead">{snapshot.merchant.tagline}</p><p>{snapshot.merchant.about}</p></div>{image && <div className="sf-about-image"><StoreImage src={image} alt="" fill sizes="(max-width: 700px) 100vw, 50vw" /></div>}</div></main>;
+function Newsletter({ item }: { item: SectionConfig }) {
+  return <section className="mc-section mc-newsletter-shell"><div className="mc-wrap"><div className="mc-newsletter"><span className="mc-eyebrow">Private Journal & Dispatch</span><h2>{item.title}</h2><p>{item.text}</p><NewsletterForm /><small>We honor your inbox tranquility. No spam, ever.</small></div></div></section>;
 }
-
-function Contact({ snapshot }: { snapshot: StorefrontSnapshot }) {
-  return <main className="sf-contact"><div className="sf-container sf-contact-grid"><div><h1>Let&apos;s talk</h1><p>A question about your order or something you have seen? We would love to hear from you.</p></div><div className="sf-contact-card"><span className="sf-eyebrow">Get in touch</span><a className="sf-contact-email" href={`mailto:${snapshot.merchant.email}`}>{snapshot.merchant.email} <ArrowUpRight size={23} /></a>{snapshot.merchant.location && <p>{snapshot.merchant.location}</p>}<a className="sf-button" href={`mailto:${snapshot.merchant.email}`}>Email us <ArrowUpRight size={18} /></a></div></div></main>;
+function Shop({ plan, snapshot, basePath }: { plan: PagePlan; snapshot: StorefrontSnapshot; basePath: string }) {
+  const params = new URLSearchParams(plan.route.query || '');
+  const category = plan.route.kind === 'collection' ? plan.collection?.slug || '' : params.get('category') || '';
+  return <main className="mc-wrap mc-shop"><div className="mc-shop-heading"><span className="mc-shop-kicker"><Sparkles size={15} /> Curated for Modern Families</span><h1>{plan.route.kind === 'collection' ? plan.collection?.name : 'The Boutique Collection'}</h1><p>{plan.route.kind === 'collection' ? plan.collection?.description : snapshot.config.copy?.catalogDescription || snapshot.config.seo.description}</p></div><Catalog products={snapshot.products} collections={snapshot.collections} basePath={basePath} initialCategory={category} initialSort={params.get('sort') || 'featured'} filterNote={snapshot.config.copy?.filterNote} /></main>;
 }
-
-function SearchResults({ plan, basePath, themeId }: { plan: PagePlan; basePath: string; themeId: ThemeId }) {
+function ProductPage({ product, products, collections, basePath }: { product: Product; products: Product[]; collections: Collection[]; basePath: string }) {
+  const category = collections.find(item => item.id === product.collectionId);
+  const details = product.presentation;
+  const related = products.filter(item => item.id !== product.id && item.collectionId === product.collectionId).concat(products.filter(item => item.id !== product.id && item.collectionId !== product.collectionId)).slice(0, 4);
+  return <main className="mc-wrap mc-product-page"><nav className="mc-breadcrumb" aria-label="Breadcrumb"><Link href={path(basePath, '/')}>Home</Link><span>/</span><Link href={path(basePath, '/shop')}>Shop</Link><span>/</span>{category && <><Link href={path(basePath, `/shop?category=${category.slug}`)}>{category.name}</Link><span>/</span></>}<strong>{product.name}</strong></nav><div className="mc-detail-grid"><div className="mc-detail-gallery"><div className="mc-detail-main-image"><StoreImage src={product.image} alt={product.name} fill priority sizes="(max-width: 900px) 100vw, 55vw" /><div className="mc-product-badges">{product.featured && <span>Bestseller</span>}{details?.organic && <span className="mc-badge-organic">Certified Organic GOTS</span>}</div></div>{product.images.length > 1 && <div className="mc-detail-thumbs">{product.images.slice(1).map((image, index) => <div key={`${image}-${index}`}><StoreImage src={image} alt={`${product.name} view ${index + 2}`} fill sizes="180px" /></div>)}</div>}</div><div className="mc-detail-copy"><span className="mc-eyebrow">{category?.name}</span><h1>{product.name}</h1><p className="mc-detail-subtitle">{details?.subtitle}</p>{details?.rating && <div className="mc-detail-rating"><span><Star size={16} fill="currentColor" /><Star size={16} fill="currentColor" /><Star size={16} fill="currentColor" /><Star size={16} fill="currentColor" /><Star size={16} fill="currentColor" /></span><strong>{details.rating.toFixed(2)}</strong><a href="#reviews">{details.reviewCount} verified parent reviews</a></div>}<div className="mc-detail-price"><strong>{price(product)}</strong>{details?.compareAtPriceMinor && <><s>{formatMinorAmount(details.compareAtPriceMinor, product.currency)}</s><span>Save {formatMinorAmount(details.compareAtPriceMinor - product.priceMinor, product.currency)}</span></>}</div>{details?.editorialQuote && <blockquote className="mc-detail-quote">“{details.editorialQuote}”</blockquote>}<ProductDetailActions product={product} /><div className="mc-detail-accordions"><details open><summary>Details & craftsmanship</summary><p>{product.description}</p>{details?.features && <ul>{details.features.map(feature => <li key={feature}>{feature}</li>)}</ul>}</details>{details?.materials && <details><summary>Materials & care</summary><p>{details.materials}</p><p>{details.careInstructions}</p></details>}{details?.certifications?.length && <details><summary>Safety & certifications</summary><ul>{details.certifications.map(certification => <li key={certification}>{certification}</li>)}</ul></details>}</div></div></div>{details?.reviews?.length && <section className="mc-detail-reviews" id="reviews"><Heading eyebrow="Parent Reviews" title="Words from our families" /><div className="mc-review-grid">{details.reviews.map(review => <blockquote className="mc-review" key={review.id}><div className="mc-review-top"><span>{Array.from({ length: Math.min(review.rating, 5) }, (_, i) => <Star size={16} fill="currentColor" key={i} />)}</span>{review.verified && <small><Check size={13} /> Verified Purchase</small>}</div><h3>{review.title}</h3><p>“{review.comment}”</p><footer><strong>{review.author}</strong><small>{review.location} · {review.date}</small></footer></blockquote>)}</div></section>}<section className="mc-related"><Heading eyebrow="More to love" title="You may also like" /><div className="mc-product-grid">{related.map(item => <ProductCard key={item.id} product={item} collection={collections.find(c => c.id === item.collectionId)} basePath={basePath} />)}</div></section></main>;
+}
+function About({ merchant, config, basePath }: { merchant: Merchant; config: StorefrontConfig; basePath: string }) {
+  const copy = config.copy?.about;
+  const icons = [Leaf, Award, ShieldCheck];
+  return <main className="mc-wrap mc-about"><div className="mc-about-head"><span className="mc-eyebrow">The Maison Journey</span><h1>{copy?.heading || `The story of ${merchant.name}`}</h1><p>{merchant.about}</p></div><div className="mc-about-image"><StoreImage src={copy?.image || config.homepage.find(item => item.kind === 'hero')?.image || 'https://images.unsplash.com/photo-1515488042361-ee00e0ddd4e4?auto=format&fit=crop&w=2000&q=85'} alt="Our approach to childhood essentials" fill priority sizes="100vw" /></div>{Boolean(copy?.pillars.length) && <div className="mc-about-pillars">{copy!.pillars.slice(0, 3).map((pillar, index) => { const Icon = icons[index]; return <div key={pillar.title}><span><Icon size={24} /></span><h3>{pillar.title}</h3><p>{pillar.text}</p></div>; })}</div>}{copy?.packaging && <div className="mc-about-callout"><span className="mc-eyebrow">Conscious Packaging</span><h2>{copy.packaging.title}</h2><p>{copy.packaging.text}</p><Link className="mc-button mc-button-dark" href={path(basePath, '/shop')}>Explore the boutique <ArrowRight size={16} /></Link></div>}</main>;
+}
+function Contact({ merchant }: { merchant: Merchant }) {
+  return <SimplePage eyebrow="Atelier Concierge" title="We’re here to help."><p>Have a question about a little one’s essentials? Our concierge would be delighted to hear from you.</p><div className="mc-contact-cards"><div><Mail size={23} /><h2>Email</h2><a href={`mailto:${merchant.email}`}>{merchant.email}</a></div>{merchant.phone && <div><Phone size={23} /><h2>Phone</h2><a href={`tel:${merchant.phone.replace(/[^+\d]/g, '')}`}>{merchant.phone}</a></div>}{merchant.location && <div><MapPin size={23} /><h2>Visit</h2><p>{merchant.location}</p></div>}</div></SimplePage>;
+}
+function SearchPage({ plan, snapshot, basePath }: { plan: PagePlan; snapshot: StorefrontSnapshot; basePath: string }) {
   const query = plan.route.query?.trim() || '';
-  const matches = query ? plan.products.filter(p => `${p.name} ${p.description}`.toLowerCase().includes(query.toLowerCase())) : [];
-  return <main className="sf-container sf-search-page"><h1>Search</h1><form action={path(basePath, '/search')}><label htmlFor="sf-search-input">Search products</label><div className="sf-search-field"><input id="sf-search-input" name="q" type="search" defaultValue={query} placeholder="What are you looking for?" required /><button type="submit" aria-label="Submit search"><Search size={20} /></button></div></form><p className="sf-search-result-count">{query ? `${matches.length} result${matches.length === 1 ? '' : 's'} for “${query}”` : 'Enter a product name to search.'}</p>{matches.length > 0 && <div className={`sf-product-grid sf-product-grid-${themeId}`}>{matches.map(product => <ProductCard key={product.id} product={product} basePath={basePath} />)}</div>}</main>;
+  const matches = query ? snapshot.products.filter(product => `${product.name} ${product.description}`.toLowerCase().includes(query.toLowerCase())) : [];
+  return <SimplePage eyebrow="Find something special" title="Search the Boutique"><form className="mc-search-page-form" action={path(basePath, '/search')}><Search size={19} /><input name="q" type="search" defaultValue={query} placeholder="What are you looking for?" required /><button type="submit" aria-label="Search"><ArrowRight size={18} /></button></form><p>{query ? `${matches.length} result${matches.length === 1 ? '' : 's'} for “${query}”` : 'Enter a product name to search.'}</p>{matches.length > 0 && <div className="mc-product-grid">{matches.map(product => <ProductCard key={product.id} product={product} collection={snapshot.collections.find(item => item.id === product.collectionId)} basePath={basePath} />)}</div>}</SimplePage>;
 }
-
-export function SimplePage({ title, children }: { title: string; children: React.ReactNode }) {
-  return <main className="sf-simple-page"><div className="sf-container"><h1>{title}</h1><div className="sf-simple-content">{children}</div></div></main>;
+function SimplePage({ eyebrow, title, children }: { eyebrow: string; title: string; children: ReactNode }) {
+  return <main className="mc-wrap mc-simple-page"><span className="mc-eyebrow">{eyebrow}</span><h1>{title}</h1>{children}</main>;
+}
+function Footer({ merchant, config, collections, basePath, demo }: { merchant: Merchant; config: StorefrontConfig; collections: Collection[]; basePath: string; demo: boolean }) {
+  return <footer className="mc-footer"><div className="mc-wrap"><div className="mc-footer-grid"><div><Link className="mc-footer-logo" href={path(basePath, '/')}>{merchant.logoText}</Link><small className="mc-footer-tagline">{merchant.tagline}{config.copy?.footerLocations ? ` • ${config.copy.footerLocations}` : ""}</small><p>{config.copy?.footerDescription || merchant.about}</p><div className="mc-footer-social">{merchant.social?.map(item => <a key={item.label} href={item.href} target="_blank" rel="noopener noreferrer" aria-label={item.label}>{item.label === 'Instagram' ? <Instagram size={17} /> : <Facebook size={17} />}</a>)}<a href={`mailto:${merchant.email}`} aria-label="Email concierge"><Mail size={17} /></a></div></div><div><h4>The Collections</h4>{collections.map(item => <Link key={item.id} href={path(basePath, `/shop?category=${item.slug}`)}>{item.name}</Link>)}<Link className="mc-footer-gold" href={path(basePath, '/shop?sort=newest')}>New Arrivals</Link></div><div><h4>Client Care & Services</h4><Link href={path(basePath, '/track-order')}>Delivery & Tracking</Link><Link href={path(basePath, '/policies/returns')}>Returns</Link><Link href={path(basePath, '/about')}>Our Ethical Sourcing Charter</Link><Link href={path(basePath, '/favorites')}>Saved Favorites</Link><Link href={path(basePath, '/contact')}>Contact the Concierge</Link><Link href={path(basePath, '/about')}>About {merchant.name}</Link></div><div><h4>Atelier Concierge</h4>{merchant.location && <p><MapPin size={17} /> {merchant.location}</p>}<a href={`mailto:${merchant.email}`}><Mail size={17} /> {merchant.email}</a>{merchant.phone && <a href={`tel:${merchant.phone.replace(/[^+\d]/g, '')}`}><Phone size={17} /> {merchant.phone}</a>}<small>Monday–Saturday: 9:00 AM – 6:00 PM CET</small></div></div><div className="mc-footer-bottom"><span>© {new Date().getFullYear()} {merchant.name}. Crafted with care for little moments.</span><div>{demo && <span>Design preview · No real payments</span>}<Link href={path(basePath, '/policies/privacy')}>Privacy</Link><Link href={path(basePath, '/policies/terms')}>Terms</Link></div></div></div></footer>;
 }

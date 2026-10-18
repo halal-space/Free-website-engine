@@ -6,10 +6,11 @@ export function parseStorefrontRoute(segments: string[], query = ''): PageRoute 
   if (segments.length === 0) return { kind: 'home' };
   const [head, slug] = segments;
   if (segments.length === 1) {
-    if (head === 'shop') return { kind: 'shop' };
+    if (head === 'shop') return query ? { kind: 'shop', query } : { kind: 'shop' };
     if (head === 'about') return { kind: 'about' };
     if (head === 'contact') return { kind: 'contact' };
-    if (head === 'search') return { kind: 'search', query };
+    if (head === 'search') return { kind: 'search', query: new URLSearchParams(query).get('q') || '' };
+    if (head === 'favorites') return { kind: 'favorites' };
     if (head === 'cart') return { kind: 'cart' };
     if (head === 'checkout') return { kind: 'checkout' };
     if (head === 'track-order') return { kind: 'tracking' };
@@ -47,7 +48,7 @@ export function assemblePage(snapshot: StorefrontSnapshot, route: PageRoute): Pa
     : [];
   const title = product?.name ?? collection?.name ?? ({
     home: merchant.name, shop: 'Shop', about: 'Our story', contact: 'Contact',
-    search: 'Search', cart: 'Your bag', checkout: 'Checkout', confirmation: 'Order confirmation',
+    search: 'Search', favorites: 'Saved favorites', cart: 'Your bag', checkout: 'Checkout', confirmation: 'Order confirmation',
     tracking: 'Track an order', policy: route.slug ? titleCase(route.slug) : 'Policy',
     collection: 'Collection', product: 'Product',
   } satisfies Record<PageRoute['kind'], string>)[route.kind];

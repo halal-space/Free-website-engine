@@ -1,10 +1,10 @@
-export type ThemeId = 'playful' | 'precision' | 'editorial';
+export type ThemeId = 'modern-care';
 
 export type PageKind =
   | 'home' | 'shop' | 'collection' | 'product' | 'about' | 'contact'
-  | 'search' | 'cart' | 'checkout' | 'confirmation' | 'tracking' | 'policy';
+  | 'search' | 'favorites' | 'cart' | 'checkout' | 'confirmation' | 'tracking' | 'policy';
 
-export type SectionKind = 'hero' | 'featured' | 'collections' | 'story' | 'announcement';
+export type SectionKind = 'hero' | 'featured' | 'collections' | 'story' | 'editorial' | 'benefits' | 'reviews' | 'newsletter' | 'announcement';
 
 export interface DesignTokens {
   primary: string;
@@ -51,6 +51,19 @@ export interface StorefrontConfig {
   homepage: SectionConfig[];
   navigation: { label: string; href: string }[];
   seo: { description: string };
+  editorialCollections?: { collectionId: string; title: string; description: string; image: string; tag: string; itemCount?: number }[];
+  benefits?: { title: string; description: string }[];
+  announcements?: string[];
+  copy?: {
+    heroKicker?: string;
+    heroTrust?: string[];
+    storyPoints?: { title: string; text: string }[];
+    catalogDescription?: string;
+    filterNote?: { title: string; text: string };
+    about?: { heading: string; image: string; pillars: { title: string; text: string }[]; packaging?: { title: string; text: string } };
+    footerDescription?: string;
+    footerLocations?: string;
+  };
 }
 
 export interface Product {
@@ -67,6 +80,24 @@ export interface Product {
   variantLabel?: string;
   available: boolean;
   featured?: boolean;
+  presentation?: {
+    subtitle?: string;
+    compareAtPriceMinor?: number;
+    rating?: number;
+    reviewCount?: number;
+    colors?: { name: string; hex: string }[];
+    sizes?: string[];
+    ageRange?: string;
+    organic?: boolean;
+    newArrival?: boolean;
+    features?: string[];
+    materials?: string;
+    careInstructions?: string;
+    dimensions?: string;
+    certifications?: string[];
+    editorialQuote?: string;
+    reviews?: { id: string; author: string; location: string; rating: number; date: string; title: string; comment: string; verified: boolean }[];
+  };
 }
 
 export interface Collection {
@@ -76,6 +107,7 @@ export interface Collection {
   name: string;
   description: string;
   image: string;
+  itemCount?: number;
 }
 
 export interface Merchant {
@@ -91,6 +123,7 @@ export interface Merchant {
   domains: string[];
   social?: { label: string; href: string }[];
   policies: Partial<Record<'privacy' | 'terms' | 'shipping' | 'returns', string>>;
+  testimonials?: { id: string; author: string; role: string; location: string; rating: number; productSlug?: string; productName?: string; quote: string; verified: boolean; avatar?: string }[];
 }
 
 export interface StorefrontSnapshot {

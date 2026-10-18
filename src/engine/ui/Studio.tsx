@@ -10,34 +10,39 @@ type Step = 'theme' | 'brand' | 'homepage' | 'review';
 type Device = 'desktop' | 'tablet' | 'mobile';
 
 const STEPS: { id: Step; name: string; hint: string; icon: typeof LayoutTemplate }[] = [
-  { id: 'theme', name: 'Choose a look', hint: 'Start with a design direction', icon: LayoutTemplate },
+  { id: 'theme', name: 'Choose a template', hint: 'Start with a design direction', icon: LayoutTemplate },
   { id: 'brand', name: 'Make it yours', hint: 'Colors, type, and feel', icon: Palette },
   { id: 'homepage', name: 'Shape the homepage', hint: 'Content and sections', icon: PanelsTopLeft },
   { id: 'review', name: 'Preview & publish', hint: 'Check everything together', icon: Eye },
 ];
 
-const DEVICE_WIDTH: Record<Device, number | string> = { desktop: '100%', tablet: 768, mobile: 390 };
+const DEVICE_WIDTH: Record<Device, number> = { desktop: 1440, tablet: 768, mobile: 390 };
 const STORAGE_PREFIX = 'rooqx:studio:draft:';
 
 export function Studio({ stores, canPublish }: { stores: Record<string, StorefrontSnapshot>; canPublish: boolean }) {
   const storeIds = Object.keys(stores);
   const [storeId, setStoreId] = useState(storeIds[0]);
-  const [step, setStep] = useState<Step>('theme');
+  const [step, setStep] = useState<Step>(THEMES.length > 1 ? 'theme' : 'brand');
   const [device, setDevice] = useState<Device>('desktop');
+  const [previewSize, setPreviewSize] = useState({ width: 1440, height: 640 });
   const [draft, setDraft] = useState<StorefrontConfig>(stores[storeIds[0]].config);
   const [publishedConfig, setPublishedConfig] = useState<StorefrontConfig>(stores[storeIds[0]].config);
   const [publishedVersion, setPublishedVersion] = useState(stores[storeIds[0]].config.publishedVersion);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
+  const previewStage = useRef<HTMLDivElement>(null);
   const snapshot = stores[storeId];
   const basePath = `/stores/${storeId}`;
   const theme = THEMES.find(item => item.id === draft.themeId) || THEMES[0];
+  const visibleSteps = THEMES.length > 1 ? STEPS : STEPS.filter(item => item.id !== 'theme');
   const contrastOkay = useMemo(() => contrastRatio(draft.tokens.text, draft.tokens.background) >= 4.5
     && contrastRatio(draft.tokens.text, draft.tokens.surface) >= 4.5
     && contrastRatio(draft.tokens.muted, draft.tokens.background) >= 4.5,
   [draft.tokens.text, draft.tokens.background, draft.tokens.surface, draft.tokens.muted]);
-  const ready = contrastOkay && draft.homepage.some(s => s.kind === 'hero' && s.enabled && s.title?.trim()) && draft.homepage.some(s => s.kind === 'featured' && s.enabled);
+  const ready = contrastOkay && draft.homepage.some(s => s.kind === 'hero' && s.enabled && s.title?.trim() && s.image?.startsWith('https://'))
+    && draft.homepage.some(s => s.kind === 'featured' && s.enabled)
+    && draft.homepage.every(s => !s.image || s.image.startsWith('https://'));
   const hasDraftChanges = JSON.stringify(draft) !== JSON.stringify(publishedConfig);
 
   useEffect(() => {
@@ -67,6 +72,17 @@ export function Studio({ stores, canPublish }: { stores: Record<string, Storefro
     frame.current?.contentWindow?.postMessage({ type: 'rooqx-preview', storeId, config: draft }, window.location.origin);
   }, [draft, storeId]);
   useEffect(() => { sendPreview(); }, [sendPreview]);
+  useEffect(() => {
+    const stage = previewStage.current;
+    if (!stage) return;
+    const observer = new ResizeObserver(entries => {
+      const size = entries[0]?.contentRect;
+      if (size) setPreviewSize({ width: size.width, height: size.height });
+    });
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, []);
+  const previewScale = Math.min(1, previewSize.width / DEVICE_WIDTH[device]);
 
   function updateTokens(patch: Partial<DesignTokens>) { setDraft(current => ({ ...current, tokens: { ...current.tokens, ...patch } })); }
   function updateSection(id: string, patch: Partial<SectionConfig>) { setDraft(current => ({ ...current, homepage: current.homepage.map(s => s.id === id ? { ...s, ...patch } : s) })); }
@@ -98,8 +114,8 @@ export function Studio({ stores, canPublish }: { stores: Record<string, Storefro
 
   return <div className="studio">
     <header className="studio-topbar"><div className="studio-brand"><span className="studio-mark">R.</span><span>Rooqx <strong>Storefront Studio</strong></span></div><div className="studio-top-actions"><label className="studio-store-select">Preview store <select value={storeId} onChange={event => setStoreId(event.target.value)}>{storeIds.map(id => <option key={id} value={id}>{stores[id].merchant.name}</option>)}</select></label><span className={`studio-status ${hasDraftChanges ? 'is-draft' : ''}`} aria-live="polite"><span aria-hidden="true" /> {hasDraftChanges ? 'Unpublished draft' : 'Published design'} · v{publishedVersion}</span><a className="studio-open-link" href={basePath} target="_blank" rel="noopener noreferrer">Open storefront <ExternalLink size={15} /></a></div></header>
-    <div className="studio-body"><aside className="studio-sidebar" id="studio-editor"><div className="studio-intro"><h1>Make a great first impression.</h1><p>Choose a look, add your voice, and see it come to life. Your products stay right where they are.</p><a className="studio-preview-jump" href="#studio-preview">View live preview <ArrowDown size={15} /></a></div><nav className="studio-steps" aria-label="Store setup steps">{STEPS.map((item, index) => <button key={item.id} type="button" className={`studio-step ${step === item.id ? 'active' : ''}`} onClick={() => setStep(item.id)}><span className="studio-step-number">0{index + 1}</span><span><strong>{item.name}</strong><small>{item.hint}</small></span><ChevronRight size={16} /></button>)}</nav><div className="studio-panel">
-      {step === 'theme' && <><div className="studio-panel-title"><h2>Choose a look</h2><p>Three considered directions. See each one with your own products.</p></div><div className="studio-theme-list">{THEMES.map(item => <button type="button" key={item.id} aria-pressed={draft.themeId === item.id} className={`studio-theme ${draft.themeId === item.id ? 'selected' : ''}`} onClick={() => setDraft(current => ({ ...current, themeId: item.id, tokens: THEME_DEFAULTS[item.id] }))}><span className="studio-theme-art" style={{ backgroundImage: `url('${item.preview}')` }} /><span className="studio-theme-copy"><strong>{item.name}</strong><small>{item.description}</small><em>{item.detail}</em></span><span className="studio-theme-check">{draft.themeId === item.id && <Check size={15} />}</span></button>)}</div></>}
+    <div className="studio-body"><aside className="studio-sidebar" id="studio-editor"><div className="studio-intro"><h1>Make a great first impression.</h1><p>Modern-care is the installed template. Add your brand and shape its homepage while your products stay in the catalog.</p><a className="studio-preview-jump" href="#studio-preview">View live preview <ArrowDown size={15} /></a></div><nav className="studio-steps" aria-label="Store setup steps">{visibleSteps.map((item, index) => <button key={item.id} type="button" className={`studio-step ${step === item.id ? 'active' : ''}`} onClick={() => setStep(item.id)}><span className="studio-step-number">0{index + 1}</span><span><strong>{item.name}</strong><small>{item.hint}</small></span><ChevronRight size={16} /></button>)}</nav><div className="studio-panel">
+      {step === 'theme' && <><div className="studio-panel-title"><h2>Choose a template</h2><p>See the installed design with your own products.</p></div><div className="studio-theme-list">{THEMES.map(item => <button type="button" key={item.id} aria-pressed={draft.themeId === item.id} className={`studio-theme ${draft.themeId === item.id ? 'selected' : ''}`} onClick={() => setDraft(current => ({ ...current, themeId: item.id, tokens: THEME_DEFAULTS[item.id] }))}><span className="studio-theme-art" style={{ backgroundImage: `url('${item.preview}')` }} /><span className="studio-theme-copy"><strong>{item.name}</strong><small>{item.description}</small><em>{item.detail}</em></span><span className="studio-theme-check">{draft.themeId === item.id && <Check size={15} />}</span></button>)}</div></>}
       {step === 'brand' && <>
         <div className="studio-panel-title"><h2>Make it yours</h2><p>A few thoughtful choices make the design feel like your business.</p></div>
         <div className="studio-fields">
@@ -132,9 +148,13 @@ export function Studio({ stores, canPublish }: { stores: Record<string, Storefro
         </div>
       </>}
 
-      {step === 'homepage' && <><div className="studio-panel-title"><h2>Shape the homepage</h2><p>Turn sections on or off and arrange them in the order that tells your story.</p></div><div className="studio-section-list">{draft.homepage.map((section, index) => <div className="studio-section-row" key={section.id}><div><strong>{section.kind === 'hero' ? 'Opening banner' : section.kind === 'featured' ? 'Featured products' : section.kind === 'collections' ? 'Collections' : 'Your story'}</strong><label><input type="checkbox" checked={section.enabled} onChange={event => updateSection(section.id, { enabled: event.target.checked })} /> Show section</label></div><div className="studio-order"><button type="button" disabled={index === 0} aria-label={`Move ${section.kind} up`} onClick={() => moveSection(index, -1)}><ArrowUp size={16} /></button><button type="button" disabled={index === draft.homepage.length - 1} aria-label={`Move ${section.kind} down`} onClick={() => moveSection(index, 1)}><ArrowDown size={16} /></button></div></div>)}</div><div className="studio-fields"><h3>Opening banner</h3><label className="studio-field">Headline<textarea rows={3} maxLength={110} value={draft.homepage.find(s => s.kind === 'hero')?.title || ''} onChange={event => updateSection('hero', { title: event.target.value })} /></label><label className="studio-field">Supporting text<textarea rows={4} maxLength={250} value={draft.homepage.find(s => s.kind === 'hero')?.text || ''} onChange={event => updateSection('hero', { text: event.target.value })} /></label></div></>}
+      {step === 'homepage' && <>
+        <div className="studio-panel-title"><h2>Shape the homepage</h2><p>Show, reorder and edit the sections in this template.</p></div>
+        <div className="studio-section-list">{draft.homepage.map((section, index) => <div className="studio-section-row" key={section.id}><div><strong>{({ hero: 'Opening banner', collections: 'Featured categories', featured: 'Best sellers', story: 'Brand story', editorial: 'Curated collections', benefits: 'Why shop with us', reviews: 'Family reviews', newsletter: 'Newsletter', announcement: 'Announcement' } as Record<SectionConfig['kind'], string>)[section.kind]}</strong><label><input type="checkbox" checked={section.enabled} onChange={event => updateSection(section.id, { enabled: event.target.checked })} /> Show section</label></div><div className="studio-order"><button type="button" disabled={index === 0} aria-label={`Move ${section.kind} up`} onClick={() => moveSection(index, -1)}><ArrowUp size={16} /></button><button type="button" disabled={index === draft.homepage.length - 1} aria-label={`Move ${section.kind} down`} onClick={() => moveSection(index, 1)}><ArrowDown size={16} /></button></div></div>)}</div>
+        <div className="studio-fields">{draft.homepage.map(section => <div key={section.id} className="studio-section-fields"><h3>{({ hero: 'Opening banner', collections: 'Featured categories', featured: 'Best sellers', story: 'Brand story', editorial: 'Curated collections', benefits: 'Why shop with us', reviews: 'Family reviews', newsletter: 'Newsletter', announcement: 'Announcement' } as Record<SectionConfig['kind'], string>)[section.kind]}</h3><label className="studio-field">Headline<textarea rows={2} maxLength={120} value={section.title || ''} onChange={event => updateSection(section.id, { title: event.target.value })} /></label><label className="studio-field">Supporting text<textarea rows={3} maxLength={500} value={section.text || ''} onChange={event => updateSection(section.id, { text: event.target.value })} /></label>{(section.kind === 'hero' || section.kind === 'story') && <label className="studio-field">Image URL<input type="url" value={section.image || ''} placeholder="https://..." onChange={event => updateSection(section.id, { image: event.target.value })} /></label>}</div>)}</div>
+      </>}
       {step === 'review' && <><div className="studio-panel-title"><h2>Ready when you are</h2><p>Check your store, then publish this design. Your existing product data stays intact.</p></div><div className="studio-checklist"><div><Check size={16} /> Theme selected: {theme.name}</div><div className={contrastOkay ? '' : 'needs-work'}><Check size={16} /> Text is easy to read</div><div className={ready ? '' : 'needs-work'}><Check size={16} /> Homepage has an opening and products</div></div><div className="studio-publish-box"><span>Current live design</span><strong>Version {publishedVersion}</strong><p>{canPublish ? 'Publishing updates the local development storefront. A production release will use the Rooqx backend.' : 'Publishing is available in the development demo. This production preview cannot change shared store data.'}</p><button type="button" disabled={!ready || busy || !canPublish} onClick={publish}><UploadCloud size={18} /> {busy ? 'Publishing…' : 'Publish demo design'}</button>{message && <p role="status">{message}</p>}</div></>}
     </div><div className="studio-sidebar-bottom"><button type="button" onClick={() => setDraft(publishedConfig)}><RotateCcw size={15} /> Reset to published design</button><span>{hasDraftChanges ? 'Changes saved locally as a draft' : 'Published design loaded'}</span></div></aside>
-    <main className="studio-preview" id="studio-preview"><div className="studio-preview-bar"><div><span className="studio-live-dot" /><strong>Live preview</strong><span>{snapshot.merchant.name} · {theme.name}</span></div><div className="studio-device-switch" aria-label="Preview size">{(['desktop', 'tablet', 'mobile'] as const).map(value => { const Icon = value === 'desktop' ? Monitor : value === 'tablet' ? Tablet : Smartphone; return <button key={value} type="button" aria-label={`${value} preview`} aria-pressed={device === value} onClick={() => setDevice(value)}><Icon size={17} /></button>; })}</div></div><div className="studio-preview-stage"><iframe key={storeId} ref={frame} title={`${snapshot.merchant.name} storefront preview`} src={basePath} onLoad={sendPreview} style={{ width: DEVICE_WIDTH[device] }} /></div></main></div>
+    <main className="studio-preview" id="studio-preview"><div className="studio-preview-bar"><div><span className="studio-live-dot" /><strong>Live preview</strong><span>{snapshot.merchant.name} · {theme.name}</span></div><div className="studio-device-switch" aria-label="Preview size">{(['desktop', 'tablet', 'mobile'] as const).map(value => { const Icon = value === 'desktop' ? Monitor : value === 'tablet' ? Tablet : Smartphone; return <button key={value} type="button" aria-label={`${value} preview`} aria-pressed={device === value} onClick={() => setDevice(value)}><Icon size={17} /></button>; })}</div></div><div className="studio-preview-stage" ref={previewStage}><div className="studio-preview-frame" style={{ width: DEVICE_WIDTH[device] * previewScale, height: previewSize.height }}><iframe key={storeId} ref={frame} title={`${snapshot.merchant.name} storefront preview`} src={basePath} onLoad={sendPreview} style={{ width: DEVICE_WIDTH[device], height: previewSize.height / previewScale, transform: `scale(${previewScale})` }} /></div></div></main></div>
   </div>;
 }

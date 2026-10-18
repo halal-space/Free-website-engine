@@ -6,7 +6,7 @@ const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const CURRENCY = /^[A-Z]{3}$/;
 const HOST = /^(?=.{1,253}$)[a-z0-9.-]+$/;
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
-const SECTIONS = new Set(['hero', 'featured', 'collections', 'story', 'announcement']);
+const SECTIONS = new Set(['hero', 'featured', 'collections', 'story', 'editorial', 'benefits', 'reviews', 'newsletter', 'announcement']);
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -105,6 +105,32 @@ export function assertSnapshot(value: unknown, expectedStoreId: string): asserts
       || /[\\\x00-\x1f]/.test(link.href))) {
     throw new Error('Invalid storefront sections or navigation');
   }
+  if (config.editorialCollections !== undefined && (!Array.isArray(config.editorialCollections)
+    || config.editorialCollections.length > 8 || config.editorialCollections.some(item => !record(item) || !nonEmpty(item.collectionId)
+      || !nonEmpty(item.title) || !nonEmpty(item.description) || !safeImage(item.image) || !nonEmpty(item.tag)))) {
+    throw new Error('Invalid editorial collections');
+  }
+  if (config.benefits !== undefined && (!Array.isArray(config.benefits) || config.benefits.length > 8
+    || config.benefits.some(item => !record(item) || !nonEmpty(item.title) || !nonEmpty(item.description)))) {
+    throw new Error('Invalid template benefits');
+  }
+  if (config.announcements !== undefined && (!Array.isArray(config.announcements) || config.announcements.length > 8 || config.announcements.some(message => !nonEmpty(message)))) {
+    throw new Error('Invalid announcements');
+  }
+  if (config.copy !== undefined && (!record(config.copy)
+    || (config.copy.heroKicker !== undefined && typeof config.copy.heroKicker !== 'string')
+    || (config.copy.heroTrust !== undefined && (!Array.isArray(config.copy.heroTrust) || config.copy.heroTrust.length > 4 || config.copy.heroTrust.some(point => !nonEmpty(point))))
+    || (config.copy.storyPoints !== undefined && (!Array.isArray(config.copy.storyPoints) || config.copy.storyPoints.length > 4 || config.copy.storyPoints.some(point => !record(point) || !nonEmpty(point.title) || !nonEmpty(point.text))))
+    || (config.copy.catalogDescription !== undefined && typeof config.copy.catalogDescription !== 'string')
+    || (config.copy.filterNote !== undefined && (!record(config.copy.filterNote) || !nonEmpty(config.copy.filterNote.title) || !nonEmpty(config.copy.filterNote.text)))
+    || (config.copy.footerDescription !== undefined && typeof config.copy.footerDescription !== 'string')
+    || (config.copy.footerLocations !== undefined && typeof config.copy.footerLocations !== 'string')
+    || (config.copy.about !== undefined && (!record(config.copy.about) || !nonEmpty(config.copy.about.heading) || !safeImage(config.copy.about.image)
+      || !Array.isArray(config.copy.about.pillars) || config.copy.about.pillars.length > 6
+      || config.copy.about.pillars.some(pillar => !record(pillar) || !nonEmpty(pillar.title) || !nonEmpty(pillar.text))
+      || (config.copy.about.packaging !== undefined && (!record(config.copy.about.packaging) || !nonEmpty(config.copy.about.packaging.title) || !nonEmpty(config.copy.about.packaging.text))))))) {
+    throw new Error('Invalid template copy');
+  }
   if (products.some(p => !record(p) || p.storeId !== expectedStoreId || !nonEmpty(p.id) || !SLUG.test(String(p.slug))
     || !nonEmpty(p.name) || !CURRENCY.test(String(p.currency)) || p.currency !== merchant.currency || !safeImage(p.image)
     || !Number.isInteger(p.priceMinor) || Number(p.priceMinor) < 0 || !Array.isArray(p.images)
@@ -118,5 +144,21 @@ export function assertSnapshot(value: unknown, expectedStoreId: string): asserts
     || new Set(collections.map(c => record(c) ? c.slug : undefined)).size !== collections.length
     || products.some(p => record(p) && !collections.some(c => record(c) && c.id === p.collectionId))) {
     throw new Error('Invalid or cross-tenant catalog data');
+  }
+  if (config.editorialCollections?.some(item => !collections.some(c => record(c) && c.id === item.collectionId))) {
+    throw new Error('Editorial collection references an unknown collection');
+  }
+  if (merchant.testimonials !== undefined && (!Array.isArray(merchant.testimonials) || merchant.testimonials.length > 20
+    || merchant.testimonials.some(item => !record(item) || !nonEmpty(item.id) || !nonEmpty(item.author)
+      || !nonEmpty(item.quote) || !Number.isInteger(item.rating) || Number(item.rating) < 1 || Number(item.rating) > 5
+      || (item.avatar !== undefined && !safeImage(item.avatar))
+      || (item.productSlug !== undefined && (!SLUG.test(String(item.productSlug)) || !products.some(product => record(product) && product.slug === item.productSlug)))))) {
+    throw new Error('Invalid testimonials');
+  }
+  if (products.some(product => record(product) && product.presentation !== undefined && (!record(product.presentation)
+    || (product.presentation.compareAtPriceMinor !== undefined && (!Number.isInteger(product.presentation.compareAtPriceMinor) || Number(product.presentation.compareAtPriceMinor) < Number(product.priceMinor)))
+    || (product.presentation.colors !== undefined && (!Array.isArray(product.presentation.colors)
+      || product.presentation.colors.some(color => !record(color) || !nonEmpty(color.name) || typeof color.hex !== 'string' || !HEX_COLOR.test(color.hex))))))) {
+    throw new Error('Invalid product presentation');
   }
 }
