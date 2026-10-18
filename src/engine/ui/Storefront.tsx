@@ -6,6 +6,7 @@ import { CartPage, CheckoutPage, ConfirmationPage, TrackingPage } from './commer
 import { StoreImage } from './StoreImage';
 import { Catalog, FavoritesPage, ModernCareHeader, NewsletterForm, ProductCard, ProductDetailActions } from './ModernCareClient';
 import { formatMinorAmount } from '../money';
+import { searchProducts } from '../search-products';
 
 const path = (base: string, part: string) => `${base}${part === '/' ? '' : part}` || '/';
 const price = (product: Product) => formatMinorAmount(product.priceMinor, product.currency);
@@ -116,7 +117,7 @@ function Contact({ merchant }: { merchant: Merchant }) {
 }
 function SearchPage({ plan, snapshot, basePath }: { plan: PagePlan; snapshot: StorefrontSnapshot; basePath: string }) {
   const query = plan.route.query?.trim() || '';
-  const matches = query ? snapshot.products.filter(product => `${product.name} ${product.description}`.toLowerCase().includes(query.toLowerCase())) : [];
+  const matches = searchProducts(snapshot.products, snapshot.collections, query);
   return <SimplePage eyebrow="Find something special" title="Search the Boutique"><form className="mc-search-page-form" action={path(basePath, '/search')}><Search size={19} /><input name="q" type="search" defaultValue={query} placeholder="What are you looking for?" required /><button type="submit" aria-label="Search"><ArrowRight size={18} /></button></form><p>{query ? `${matches.length} result${matches.length === 1 ? '' : 's'} for “${query}”` : 'Enter a product name to search.'}</p>{matches.length > 0 && <div className="mc-product-grid">{matches.map(product => <ProductCard key={product.id} product={product} collection={snapshot.collections.find(item => item.id === product.collectionId)} basePath={basePath} />)}</div>}</SimplePage>;
 }
 function SimplePage({ eyebrow, title, children }: { eyebrow: string; title: string; children: ReactNode }) {

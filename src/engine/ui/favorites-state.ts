@@ -16,3 +16,8 @@ export function toggleFavorite(storeId: string, productId: string): boolean {
   window.dispatchEvent(new CustomEvent('rooqx:favorites-updated', { detail: storeId }));
   return added;
 }
+
+export function clearFavorites(storeId: string): void {
+  localStorage.setItem(key(storeId), '[]');
+  window.dispatchEvent(new CustomEvent('rooqx:favorites-updated', { detail: storeId }));
+}

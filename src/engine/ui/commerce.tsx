@@ -2,14 +2,16 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Minus, Plus, ShoppingBag } from 'lucide-react';
+import { ArrowRight, Plus, ShoppingBag } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { Product } from '../types';
 import { addCartLine, orderKey, readCart, writeCart, type CartLine } from './cart-state';
-import { StoreImage } from './StoreImage';
 import { formatMinorAmount } from '../money';
+import { BagLine, BagTotals, CartOffersEditor, ShippingProgress } from './StorefrontPanels';
+import { previewCartTotals, writeCartOffers } from './cart-offers';
+import { useCartOffers } from './use-cart-offers';
 
-type DemoOrder = { id: string; email: string; createdAt: string; totalMinor: number; currency: string; lines: CartLine[] };
+type DemoOrder = { id: string; email: string; createdAt: string; totalMinor: number; currency: string; lines: CartLine[]; promoCode?: string | null; giftNote?: string };
 
 function href(base: string, part: string): string { return `${base}${part}`; }
 function money(amountMinor: number, currency: string): string {
@@ -61,21 +63,30 @@ function validLines(lines: CartLine[], products: Product[]) {
 
 export function CartPage({ storeId, products, basePath }: { storeId: string; products: Product[]; basePath: string }) {
   const [lines, setLines] = useCart(storeId);
+  const [offers] = useCartOffers(storeId);
   const items = useMemo(() => validLines(lines, products), [lines, products]);
   const hasUnavailable = items.some(({ product }) => !product.available);
   const subtotal = items.reduce((sum, { line, product }) => sum + product.priceMinor * line.quantity, 0);
   const currency = products[0]?.currency || 'USD';
   const update = (index: number, quantity: number) => setLines(quantity <= 0 ? lines.filter((_, i) => i !== index) : lines.map((line, i) => i === index ? { ...line, quantity: Math.min(quantity, 99) } : line));
-  return <main className="sf-container sf-functional-page"><h1>Your bag</h1>{items.length === 0 ? <div className="sf-empty"><p>Your bag is waiting for something lovely.</p><Link className="sf-button" href={href(basePath, '/shop')}>Explore the shop <ArrowRight size={18} /></Link></div> : <div className="sf-cart-layout"><div className="sf-cart-lines">{items.map(({ line, product }) => { const index = lines.indexOf(line); return <div className="sf-cart-line" key={`${product.id}-${line.color}-${line.size}-${index}`}><Link href={href(basePath, `/products/${product.slug}`)} className="sf-cart-image"><StoreImage src={product.image} alt={product.name} fill sizes="120px" /></Link><div><Link href={href(basePath, `/products/${product.slug}`)} className="sf-cart-name">{product.name}</Link><p>{[line.color, line.size].filter(Boolean).join(' · ')}</p><p>{money(product.priceMinor, currency)}</p>{!product.available && <p className="sf-error">Currently unavailable</p>}<button className="sf-remove" type="button" onClick={() => update(index, 0)}>Remove</button></div><div className="sf-quantity"><button type="button" aria-label={`Decrease ${product.name} quantity`} onClick={() => update(index, line.quantity - 1)}><span aria-hidden="true"><Minus size={15} /></span></button><span>{line.quantity}</span><button type="button" aria-label={`Increase ${product.name} quantity`} disabled={!product.available} onClick={() => update(index, line.quantity + 1)}><Plus size={15} /></button></div></div>; })}</div><aside className="sf-order-summary"><h2>Order summary</h2><div><span>Subtotal</span><strong>{money(subtotal, currency)}</strong></div><p>Taxes and shipping are confirmed at checkout.</p>{hasUnavailable ? <p role="alert" className="sf-error">Remove unavailable products before checkout.</p> : <Link className="sf-button" href={href(basePath, '/checkout')}>Continue to checkout <ArrowRight size={18} /></Link>}</aside></div>}</main>;
+  return <main className="sf-container sf-functional-page mc-bag-page">
+    <div className="mc-bag-page-head"><span className="mc-eyebrow">Your curated selection</span><h1>Your Shopping Bag</h1><p>Thoughtful essentials, ready for the next little adventure.</p></div>
+    {items.length === 0 ? <div className="mc-rich-empty mc-bag-page-empty"><span><ShoppingBag size={34} /></span><h2>Your bag is empty</h2><p>Discover our thoughtfully selected baby and children’s essentials designed for everyday wonder.</p><Link className="mc-button mc-button-dark" href={href(basePath, '/shop')}>Explore Collection <ArrowRight size={16} /></Link></div> : <div className="mc-bag-page-layout">
+      <section className="mc-bag-page-items" aria-label="Shopping bag items"><ShippingProgress subtotalMinor={subtotal} currency={currency} />{items.map(({ line, product }) => { const index = lines.indexOf(line); return <BagLine key={`${product.id}-${line.color}-${line.size}-${index}`} line={line} product={product} basePath={basePath} onQuantity={quantity => update(index, quantity)} onRemove={() => update(index, 0)} />; })}</section>
+      <aside className="mc-bag-page-summary"><h2>Order Summary</h2><CartOffersEditor storeId={storeId} /><BagTotals subtotalMinor={subtotal} promoCode={offers.promoCode} currency={currency} />{hasUnavailable ? <p role="alert" className="sf-error">Remove unavailable products before checkout.</p> : <Link className="mc-button mc-button-dark" href={href(basePath, '/checkout')}>Proceed to Checkout <ArrowRight size={16} /></Link>}<p className="mc-demo-honesty">Demo estimate · No payment is taken</p></aside>
+    </div>}
+  </main>;
 }
 
 export function CheckoutPage({ storeId, products, basePath, demo }: { storeId: string; products: Product[]; basePath: string; demo: boolean }) {
   const router = useRouter();
   const [lines, setLines] = useCart(storeId);
+  const [offers] = useCartOffers(storeId);
   const [error, setError] = useState('');
   const items = useMemo(() => validLines(lines, products), [lines, products]);
   const hasUnavailable = items.some(({ product }) => !product.available);
   const subtotal = items.reduce((sum, { line, product }) => sum + product.priceMinor * line.quantity, 0);
+  const totals = previewCartTotals(subtotal, offers.promoCode);
   const currency = products[0]?.currency || 'USD';
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -86,15 +97,20 @@ export function CheckoutPage({ storeId, products, basePath, demo }: { storeId: s
     const form = new FormData(event.currentTarget);
     const email = String(form.get('email') || '').trim();
     if (!email) { setError('Please enter your email.'); return; }
-    const order: DemoOrder = { id: `DEMO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, email, createdAt: new Date().toISOString(), totalMinor: subtotal, currency, lines };
+    const order: DemoOrder = {
+      id: `DEMO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+      email, createdAt: new Date().toISOString(), totalMinor: totals.totalMinor,
+      currency, lines: items.map(item => item.line), promoCode: offers.promoCode, giftNote: offers.giftNote,
+    };
     try {
       localStorage.setItem(orderKey(storeId), JSON.stringify(order));
       setLines([]);
+      writeCartOffers(storeId, { promoCode: null, giftNote: '' });
       router.push(href(basePath, '/order/confirmation'));
     } catch { setError('The demo order could not be saved in this browser.'); }
   }
 
-  return <main className="sf-container sf-functional-page"><h1>Checkout</h1><div className="sf-demo-notice">{demo ? 'Demo checkout: no payment is taken and no real order is created.' : 'Live checkout is pending Rooqx backend integration.'}</div>{items.length === 0 ? <div className="sf-empty"><p>Your bag is empty.</p><Link className="sf-button" href={href(basePath, '/shop')}>Continue shopping <ArrowRight size={18} /></Link></div> : <div className="sf-checkout-layout"><form onSubmit={submit} className="sf-checkout-form"><h2>Contact and delivery</h2>{hasUnavailable && <p role="alert" className="sf-error">Remove unavailable products from your bag before checkout.</p>}<label>Email address<input name="email" type="email" autoComplete="email" required placeholder="you@example.com" /></label><div className="sf-field-pair"><label>First name<input name="firstName" autoComplete="given-name" required /></label><label>Last name<input name="lastName" autoComplete="family-name" required /></label></div><label>Address<input name="address" autoComplete="street-address" required /></label><div className="sf-field-pair"><label>City<input name="city" autoComplete="address-level2" required /></label><label>Postal code<input name="postalCode" autoComplete="postal-code" required /></label></div>{error && <p role="alert" className="sf-error">{error}</p>}<button className="sf-button" type="submit" disabled={!demo || hasUnavailable}>{demo ? 'Create demo order' : 'Checkout unavailable'} <ArrowRight size={18} /></button></form><aside className="sf-order-summary"><h2>Your order</h2>{items.map(({ line, product }) => <div key={product.id}><span>{product.name} {line.color ? `· ${line.color}` : ""} {line.size ? `· ${line.size}` : ""} × {line.quantity}</span><span>{money(product.priceMinor * line.quantity, currency)}</span></div>)}<div className="sf-summary-total"><strong>Subtotal</strong><strong>{money(subtotal, currency)}</strong></div><p>Shipping and taxes require backend calculation. This preview does not charge you.</p></aside></div>}</main>;
+  return <main className="sf-container sf-functional-page mc-checkout-page"><div className="mc-bag-page-head"><span className="mc-eyebrow">The finishing touch</span><h1>Checkout</h1><p>Review your selection and delivery details.</p></div><div className="sf-demo-notice">{demo ? 'Demo checkout: no payment is taken and no real order is created.' : 'Live checkout is pending Rooqx backend integration.'}</div>{items.length === 0 ? <div className="mc-rich-empty mc-bag-page-empty"><span><ShoppingBag size={34} /></span><h2>Your bag is empty</h2><p>Explore the boutique and save something special.</p><Link className="mc-button mc-button-dark" href={href(basePath, '/shop')}>Continue Shopping <ArrowRight size={16} /></Link></div> : <div className="sf-checkout-layout"><form onSubmit={submit} className="sf-checkout-form"><div className="mc-checkout-stepbar"><span>Delivery details</span><span>Order summary →</span></div><h2>Shipping Destination</h2>{hasUnavailable && <p role="alert" className="sf-error">Remove unavailable products from your bag before checkout.</p>}<label>Email address<input name="email" type="email" autoComplete="email" required placeholder="you@example.com" /></label><div className="sf-field-pair"><label>First name<input name="firstName" autoComplete="given-name" required /></label><label>Last name<input name="lastName" autoComplete="family-name" required /></label></div><label>Address<input name="address" autoComplete="street-address" required /></label><div className="sf-field-pair"><label>City<input name="city" autoComplete="address-level2" required /></label><label>Postal code<input name="postalCode" autoComplete="postal-code" required /></label></div>{offers.giftNote && <p className="mc-checkout-gift">Gift card note: “{offers.giftNote}”</p>}{error && <p role="alert" className="sf-error">{error}</p>}<button className="sf-button" type="submit" disabled={!demo || hasUnavailable}>{demo ? 'Create demo order' : 'Checkout unavailable'} <ArrowRight size={18} /></button></form><aside className="sf-order-summary mc-checkout-summary"><h2>Your Order</h2>{items.map(({ line, product }, index) => <div key={`${product.id}-${line.color}-${line.size}-${index}`}><span>{product.name} {line.color ? `· ${line.color}` : ''} {line.size ? `· ${line.size}` : ''} × {line.quantity}</span><span>{money(product.priceMinor * line.quantity, currency)}</span></div>)}<BagTotals subtotalMinor={subtotal} promoCode={offers.promoCode} currency={currency} /><p>Shipping and discount shown here are demo estimates. A live checkout will use backend quotes.</p></aside></div>}</main>;
 }
 
 export function ConfirmationPage({ storeId, basePath, demo }: { storeId: string; basePath: string; demo: boolean }) {

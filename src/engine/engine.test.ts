@@ -6,6 +6,8 @@ import { getMockPublishedSnapshot, getMockVersionHistory, publishMockConfig } fr
 import { contrastRatio, readableInk } from './validation';
 import { formatMinorAmount } from './money';
 import { THEMES } from './theme-registry';
+import { searchProducts } from './search-products';
+import { previewCartTotals, resolvePromoCode } from './ui/cart-offers';
 
 const storeId = 'maison-petit';
 const snapshot = MOCK_STORES[storeId];
@@ -44,6 +46,21 @@ describe('Modern-care template assembly', () => {
     const mixed = structuredClone(snapshot);
     mixed.products[0].storeId = 'another-store';
     expect(() => assemblePage(mixed, { kind: 'shop' })).toThrow(/tenant boundary/);
+  });
+});
+
+describe('Modern-care shopping journey', () => {
+  it('finds a popular query across product name and subtitle', () => {
+    const matches = searchProducts(snapshot.products, snapshot.collections, 'Organic Swaddle');
+    expect(matches.map(product => product.slug)).toContain('heirloom-organic-muslin-swaddle-blanket');
+    expect(searchProducts(snapshot.products, snapshot.collections, 'nonexistent nonsense')).toEqual([]);
+  });
+
+  it('keeps bag and checkout estimates consistent around free shipping', () => {
+    expect(resolvePromoCode(' welcome10 ')).toBe('WELCOME10');
+    expect(resolvePromoCode('invalid')).toBeNull();
+    expect(previewCartTotals(4800, 'WELCOME10')).toMatchObject({ discountMinor: 480, shippingMinor: 950, totalMinor: 5270, shippingNeededMinor: 2700 });
+    expect(previewCartTotals(9600, 'WELCOME10')).toMatchObject({ discountMinor: 960, shippingMinor: 0, totalMinor: 8640, shippingProgress: 100 });
   });
 });
 
