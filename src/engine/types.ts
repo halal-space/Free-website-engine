@@ -78,6 +78,7 @@ export interface Product {
   images: string[];
   collectionId: string;
   variantLabel?: string;
+  defaultVariantId?: string | null;
   available: boolean;
   featured?: boolean;
   presentation?: {
@@ -131,6 +132,11 @@ export interface StorefrontSnapshot {
   config: StorefrontConfig;
   products: Product[];
   collections: Collection[];
+  runtime?: {
+    aiConciergeEnabled?: boolean;
+    whatsappCheckoutEnabled?: boolean;
+    payOnlineEnabled?: boolean;
+  };
 }
 
 export interface PageRoute {

@@ -67,7 +67,7 @@ export function assertSnapshot(value: unknown, expectedStoreId: string): asserts
     || Object.values(merchant.policies).some(policy => typeof policy !== 'string')) {
     throw new Error('Invalid merchant data');
   }
-  if (config.schemaVersion !== 1 || typeof config.publishedVersion !== 'number' || !Number.isInteger(config.publishedVersion) || config.publishedVersion < 1 || !Array.isArray(config.homepage)
+  if (config.schemaVersion !== 1 || typeof config.publishedVersion !== 'number' || !Number.isInteger(config.publishedVersion) || config.publishedVersion < 0 || !Array.isArray(config.homepage)
     || !record(config.seo) || !nonEmpty(config.seo.description) || !record(config.tokens)) {
     throw new Error('Unsupported storefront configuration');
   }

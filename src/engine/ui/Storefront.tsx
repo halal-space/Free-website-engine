@@ -3,6 +3,7 @@ import { ArrowRight, Award, Check, CheckCircle2, Feather, Heart, HeartHandshake,
 import type { CSSProperties, ReactNode } from 'react';
 import type { Collection, DesignTokens, Merchant, PagePlan, Product, SectionConfig, StorefrontConfig, StorefrontSnapshot } from '../types';
 import { CartPage, CheckoutPage, ConfirmationPage, TrackingPage } from './commerce';
+import { AiConciergeWidget } from './AiConciergeWidget';
 import { StoreImage } from './StoreImage';
 import { Catalog, FavoritesPage, ModernCareHeader, NewsletterForm, ProductCard, ProductDetailActions } from './ModernCareClient';
 import { formatMinorAmount } from '../money';
@@ -29,6 +30,7 @@ function style(tokens: DesignTokens): CSSProperties {
 
 export function Storefront({ snapshot, plan, basePath, demo }: { snapshot: StorefrontSnapshot; plan: PagePlan; basePath: string; demo: boolean }) {
   const { merchant, config } = snapshot;
+  const backendUrl = process.env.BACKEND_API_URL || process.env.NEXT_PUBLIC_BACKEND_URL || '';
   return <div className="mc" style={style(config.tokens)}>
     <ModernCareHeader merchant={merchant} collections={snapshot.collections} products={snapshot.products} announcements={config.announcements || []} basePath={basePath} />
     {plan.route.kind === 'home' && <Home snapshot={snapshot} plan={plan} basePath={basePath} />}
@@ -38,12 +40,39 @@ export function Storefront({ snapshot, plan, basePath, demo }: { snapshot: Store
     {plan.route.kind === 'contact' && <Contact merchant={merchant} />}
     {plan.route.kind === 'search' && <SearchPage plan={plan} snapshot={snapshot} basePath={basePath} />}
     {plan.route.kind === 'favorites' && <FavoritesPage storeId={merchant.id} products={snapshot.products} collections={snapshot.collections} basePath={basePath} />}
-    {plan.route.kind === 'cart' && <CartPage storeId={merchant.id} products={snapshot.products} basePath={basePath} />}
-    {plan.route.kind === 'checkout' && <CheckoutPage storeId={merchant.id} products={snapshot.products} basePath={basePath} demo={demo} />}
+    {plan.route.kind === 'cart' && (
+      <CartPage
+        storeId={merchant.id}
+        products={snapshot.products}
+        basePath={basePath}
+        merchantPhone={merchant.phone}
+        whatsappCheckoutEnabled={snapshot.runtime?.whatsappCheckoutEnabled}
+        payOnlineEnabled={snapshot.runtime?.payOnlineEnabled}
+      />
+    )}
+    {plan.route.kind === 'checkout' && (
+      <CheckoutPage
+        storeId={merchant.id}
+        products={snapshot.products}
+        basePath={basePath}
+        demo={demo}
+        merchantPhone={merchant.phone}
+        whatsappCheckoutEnabled={snapshot.runtime?.whatsappCheckoutEnabled}
+        backendUrl={backendUrl}
+      />
+    )}
     {plan.route.kind === 'confirmation' && <ConfirmationPage storeId={merchant.id} basePath={basePath} demo={demo} />}
     {plan.route.kind === 'tracking' && <TrackingPage storeId={merchant.id} demo={demo} />}
     {plan.route.kind === 'policy' && <SimplePage eyebrow="Client Care" title={plan.title}><p>{plan.policy}</p></SimplePage>}
     <Footer merchant={merchant} config={config} collections={snapshot.collections} basePath={basePath} demo={demo} />
+    {snapshot.runtime?.aiConciergeEnabled !== false && (
+      <AiConciergeWidget
+        storeId={merchant.id}
+        storeName={merchant.name}
+        accentColor={config.tokens.primary}
+        backendUrl={backendUrl}
+      />
+    )}
   </div>;
 }
 

@@ -6,13 +6,20 @@ import { Storefront } from './ui/Storefront';
 import type { PageRoute } from './types';
 
 const resolvePublishedHost = cache((host: string) => getDemoSource().resolveHost(host));
-const getPublishedSnapshot = cache((storeId: string) => getDemoSource().getPublishedSnapshot(storeId));
+const getPublishedSnapshot = cache((storeId: string, previewToken?: string) =>
+  getDemoSource().getPublishedSnapshot(storeId, previewToken),
+);
 
-export async function loadStorefront(storeId: string, segments: string[], query = '') {
+export async function loadStorefront(
+  storeId: string,
+  segments: string[],
+  query = '',
+  previewToken?: string,
+) {
   if (!isValidStoreId(storeId)) notFound();
   const route = parseStorefrontRoute(segments, query);
   if (!route) notFound();
-  const snapshot = await getPublishedSnapshot(storeId);
+  const snapshot = await getPublishedSnapshot(storeId, previewToken);
   if (!snapshot) notFound();
   const plan = assemblePage(snapshot, route);
   if (!plan) notFound();
