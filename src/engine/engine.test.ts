@@ -13,8 +13,8 @@ const storeId = 'maison-petit';
 const snapshot = MOCK_STORES[storeId];
 
 describe('Modern-care template assembly', () => {
-  it('installs exactly one template and one demo store', () => {
-    expect(THEMES.map(theme => theme.id)).toEqual(['modern-care']);
+  it('installs the registered templates and demo store', () => {
+    expect(THEMES.map(theme => theme.id)).toEqual(['modern-care', 'gadjet-store']);
     expect(Object.keys(MOCK_STORES)).toEqual([storeId]);
     expect(() => assertSnapshot(snapshot, storeId)).not.toThrow();
     expect(snapshot.products).toHaveLength(12);
@@ -56,11 +56,11 @@ describe('Modern-care shopping journey', () => {
     expect(searchProducts(snapshot.products, snapshot.collections, 'nonexistent nonsense')).toEqual([]);
   });
 
-  it('keeps bag and checkout estimates consistent around free shipping', () => {
+  it('normalizes promo codes and applies quote totals without hardcoded thresholds', () => {
     expect(resolvePromoCode(' welcome10 ')).toBe('WELCOME10');
-    expect(resolvePromoCode('invalid')).toBeNull();
-    expect(previewCartTotals(4800, 'WELCOME10')).toMatchObject({ discountMinor: 480, shippingMinor: 950, totalMinor: 5270, shippingNeededMinor: 2700 });
-    expect(previewCartTotals(9600, 'WELCOME10')).toMatchObject({ discountMinor: 960, shippingMinor: 0, totalMinor: 8640, shippingProgress: 100 });
+    expect(resolvePromoCode('   ')).toBeNull();
+    expect(previewCartTotals(4800, { discountMinor: 480, shippingMinor: 950, totalMinor: 5270 })).toMatchObject({ discountMinor: 480, shippingMinor: 950, totalMinor: 5270 });
+    expect(previewCartTotals(9600)).toMatchObject({ discountMinor: 0, shippingMinor: 0, totalMinor: 9600 });
   });
 });
 

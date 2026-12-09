@@ -4,7 +4,22 @@ import { ArrowDown, ArrowUp, Check, ChevronRight, ExternalLink, Eye, LayoutTempl
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { THEMES, THEME_DEFAULTS } from '../theme-registry';
 import { assertSnapshot, contrastRatio } from '../validation';
-import type { DesignTokens, SectionConfig, StorefrontConfig, StorefrontSnapshot } from '../types';
+import type { DesignTokens, SectionConfig, StorefrontConfig, StorefrontCopy, StorefrontSnapshot, ThemeId } from '../types';
+
+const SECTION_LABELS: Record<SectionConfig['kind'], string> = {
+  hero: 'Opening banner',
+  collections: 'Featured categories',
+  featured: 'Best sellers',
+  new_arrivals: 'New arrivals',
+  showcase: 'Product showcase',
+  editorial: 'Curated collections',
+  benefits: 'Value pillars',
+  story: 'Brand story',
+  promo: 'Promo banner',
+  reviews: 'Customer reviews',
+  newsletter: 'Newsletter',
+  announcement: 'Announcement',
+};
 
 type Step = 'theme' | 'brand' | 'homepage' | 'review';
 type Device = 'desktop' | 'tablet' | 'mobile';
@@ -28,6 +43,7 @@ export function Studio({ stores, canPublish }: { stores: Record<string, Storefro
   const [draft, setDraft] = useState<StorefrontConfig>(stores[storeIds[0]].config);
   const [publishedConfig, setPublishedConfig] = useState<StorefrontConfig>(stores[storeIds[0]].config);
   const [publishedVersion, setPublishedVersion] = useState(stores[storeIds[0]].config.publishedVersion);
+  const [versions, setVersions] = useState<number[]>([stores[storeIds[0]].config.publishedVersion]);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -42,7 +58,8 @@ export function Studio({ stores, canPublish }: { stores: Record<string, Storefro
   [draft.tokens.text, draft.tokens.background, draft.tokens.surface, draft.tokens.muted]);
   const ready = contrastOkay && draft.homepage.some(s => s.kind === 'hero' && s.enabled && s.title?.trim() && s.image?.startsWith('https://'))
     && draft.homepage.some(s => s.kind === 'featured' && s.enabled)
-    && draft.homepage.every(s => !s.image || s.image.startsWith('https://'));
+    && draft.homepage.every(s => !s.image || s.image.startsWith('https://'))
+    && draft.homepage.every(s => !s.videoUrl || s.videoUrl.startsWith('https://'));
   const hasDraftChanges = JSON.stringify(draft) !== JSON.stringify(publishedConfig);
 
   useEffect(() => {
@@ -60,8 +77,15 @@ export function Studio({ stores, canPublish }: { stores: Record<string, Storefro
     setDraft(next);
     setPublishedConfig(current.config);
     setPublishedVersion(current.config.publishedVersion);
+    setVersions([current.config.publishedVersion]);
     setMessage('');
-  }, [storeId, stores]);
+    if (canPublish) {
+      fetch(`/api/demo/publish?storeId=${encodeURIComponent(storeId)}`)
+        .then(r => r.ok ? r.json() as Promise<{ versions?: number[] }> : null)
+        .then(data => { if (data?.versions?.length) setVersions(data.versions); })
+        .catch(() => {});
+    }
+  }, [storeId, stores, canPublish]);
 
   useEffect(() => {
     try { localStorage.setItem(STORAGE_PREFIX + storeId, JSON.stringify(draft)); }
@@ -84,7 +108,27 @@ export function Studio({ stores, canPublish }: { stores: Record<string, Storefro
   }, []);
   const previewScale = Math.min(1, previewSize.width / DEVICE_WIDTH[device]);
 
-  function updateTokens(patch: Partial<DesignTokens>) { setDraft(current => ({ ...current, tokens: { ...current.tokens, ...patch } })); }
+  function switchTheme(nextThemeId: ThemeId) {
+    setDraft(current => {
+      if (current.themeId === nextThemeId) return current;
+      const nextTokensByTheme = { ...(current.tokensByTheme ?? {}), [current.themeId]: current.tokens };
+      const nextTokens = nextTokensByTheme[nextThemeId] ?? THEME_DEFAULTS[nextThemeId];
+      return { ...current, themeId: nextThemeId, tokens: nextTokens, tokensByTheme: nextTokensByTheme };
+    });
+  }
+  function updateTokens(patch: Partial<DesignTokens>) {
+    setDraft(current => {
+      const nextTokens = { ...current.tokens, ...patch };
+      return {
+        ...current,
+        tokens: nextTokens,
+        tokensByTheme: { ...(current.tokensByTheme ?? {}), [current.themeId]: nextTokens },
+      };
+    });
+  }
+  function updateCopy(patch: Partial<StorefrontCopy>) {
+    setDraft(current => ({ ...current, copy: { ...(current.copy ?? {}), ...patch } }));
+  }
   function updateSection(id: string, patch: Partial<SectionConfig>) { setDraft(current => ({ ...current, homepage: current.homepage.map(s => s.id === id ? { ...s, ...patch } : s) })); }
   function moveSection(index: number, offset: number) {
     setDraft(current => {
@@ -103,6 +147,7 @@ export function Studio({ stores, canPublish }: { stores: Record<string, Storefro
       const result = await response.json() as { version?: number; error?: string };
       if (!response.ok || !result.version) throw new Error(result.error || 'Could not publish');
       setPublishedVersion(result.version);
+      setVersions(prev => prev.includes(result.version!) ? prev : [...prev, result.version!]);
       const nextConfig = { ...draft, publishedVersion: result.version };
       setDraft(nextConfig);
       setPublishedConfig(nextConfig);
@@ -111,11 +156,27 @@ export function Studio({ stores, canPublish }: { stores: Record<string, Storefro
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not publish'); }
     finally { setBusy(false); }
   }
+  async function rollback(targetVersion: number) {
+    if (busy || !canPublish || targetVersion === publishedVersion) return;
+    setBusy(true); setMessage('');
+    try {
+      const response = await fetch('/api/demo/publish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ storeId, targetVersion }) });
+      const result = await response.json() as { version?: number; config?: StorefrontConfig; error?: string };
+      if (!response.ok || !result.version || !result.config) throw new Error(result.error || 'Could not roll back');
+      setPublishedVersion(result.version);
+      setVersions(prev => prev.includes(result.version!) ? prev : [...prev, result.version!]);
+      setDraft(result.config);
+      setPublishedConfig(result.config);
+      setMessage(`Rolled back to v${targetVersion} as new version v${result.version}.`);
+      frame.current?.contentWindow?.location.reload();
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not roll back'); }
+    finally { setBusy(false); }
+  }
 
   return <div className="studio">
     <header className="studio-topbar"><div className="studio-brand"><span className="studio-mark">R.</span><span>Rooqx <strong>Storefront Studio</strong></span></div><div className="studio-top-actions"><label className="studio-store-select">Preview store <select value={storeId} onChange={event => setStoreId(event.target.value)}>{storeIds.map(id => <option key={id} value={id}>{stores[id].merchant.name}</option>)}</select></label><span className={`studio-status ${hasDraftChanges ? 'is-draft' : ''}`} aria-live="polite"><span aria-hidden="true" /> {hasDraftChanges ? 'Unpublished draft' : 'Published design'} · v{publishedVersion}</span><a className="studio-open-link" href={basePath} target="_blank" rel="noopener noreferrer">Open storefront <ExternalLink size={15} /></a></div></header>
-    <div className="studio-body"><aside className="studio-sidebar" id="studio-editor"><div className="studio-intro"><h1>Make a great first impression.</h1><p>Modern-care is the installed template. Add your brand and shape its homepage while your products stay in the catalog.</p><a className="studio-preview-jump" href="#studio-preview">View live preview <ArrowDown size={15} /></a></div><nav className="studio-steps" aria-label="Store setup steps">{visibleSteps.map((item, index) => <button key={item.id} type="button" className={`studio-step ${step === item.id ? 'active' : ''}`} onClick={() => setStep(item.id)}><span className="studio-step-number">0{index + 1}</span><span><strong>{item.name}</strong><small>{item.hint}</small></span><ChevronRight size={16} /></button>)}</nav><div className="studio-panel">
-      {step === 'theme' && <><div className="studio-panel-title"><h2>Choose a template</h2><p>See the installed design with your own products.</p></div><div className="studio-theme-list">{THEMES.map(item => <button type="button" key={item.id} aria-pressed={draft.themeId === item.id} className={`studio-theme ${draft.themeId === item.id ? 'selected' : ''}`} onClick={() => setDraft(current => ({ ...current, themeId: item.id, tokens: THEME_DEFAULTS[item.id] }))}><span className="studio-theme-art" style={{ backgroundImage: `url('${item.preview}')` }} /><span className="studio-theme-copy"><strong>{item.name}</strong><small>{item.description}</small><em>{item.detail}</em></span><span className="studio-theme-check">{draft.themeId === item.id && <Check size={15} />}</span></button>)}</div></>}
+    <div className="studio-body"><aside className="studio-sidebar" id="studio-editor"><div className="studio-intro"><h1>Make a great first impression.</h1><p>Choose a template, add your brand, and shape your homepage while your products stay in the catalog.</p><a className="studio-preview-jump" href="#studio-preview">View live preview <ArrowDown size={15} /></a></div><nav className="studio-steps" aria-label="Store setup steps">{visibleSteps.map((item, index) => <button key={item.id} type="button" className={`studio-step ${step === item.id ? 'active' : ''}`} onClick={() => setStep(item.id)}><span className="studio-step-number">0{index + 1}</span><span><strong>{item.name}</strong><small>{item.hint}</small></span><ChevronRight size={16} /></button>)}</nav><div className="studio-panel">
+      {step === 'theme' && <><div className="studio-panel-title"><h2>Choose a template</h2><p>Switch templates freely — your homepage sections, copy, and per-theme colors are preserved.</p></div><div className="studio-theme-list">{THEMES.map(item => <button type="button" key={item.id} aria-pressed={draft.themeId === item.id} className={`studio-theme ${draft.themeId === item.id ? 'selected' : ''}`} onClick={() => switchTheme(item.id)}><span className="studio-theme-art" style={{ backgroundImage: `url('${item.preview}')` }} /><span className="studio-theme-copy"><strong>{item.name}</strong><small>{item.description}</small><em>{item.detail}</em></span><span className="studio-theme-check">{draft.themeId === item.id && <Check size={15} />}</span></button>)}</div></>}
       {step === 'brand' && <>
         <div className="studio-panel-title"><h2>Make it yours</h2><p>A few thoughtful choices make the design feel like your business.</p></div>
         <div className="studio-fields">
@@ -150,10 +211,18 @@ export function Studio({ stores, canPublish }: { stores: Record<string, Storefro
 
       {step === 'homepage' && <>
         <div className="studio-panel-title"><h2>Shape the homepage</h2><p>Show, reorder and edit the sections in this template.</p></div>
-        <div className="studio-section-list">{draft.homepage.map((section, index) => <div className="studio-section-row" key={section.id}><div><strong>{({ hero: 'Opening banner', collections: 'Featured categories', featured: 'Best sellers', story: 'Brand story', editorial: 'Curated collections', benefits: 'Why shop with us', reviews: 'Family reviews', newsletter: 'Newsletter', announcement: 'Announcement' } as Record<SectionConfig['kind'], string>)[section.kind]}</strong><label><input type="checkbox" checked={section.enabled} onChange={event => updateSection(section.id, { enabled: event.target.checked })} /> Show section</label></div><div className="studio-order"><button type="button" disabled={index === 0} aria-label={`Move ${section.kind} up`} onClick={() => moveSection(index, -1)}><ArrowUp size={16} /></button><button type="button" disabled={index === draft.homepage.length - 1} aria-label={`Move ${section.kind} down`} onClick={() => moveSection(index, 1)}><ArrowDown size={16} /></button></div></div>)}</div>
-        <div className="studio-fields">{draft.homepage.map(section => <div key={section.id} className="studio-section-fields"><h3>{({ hero: 'Opening banner', collections: 'Featured categories', featured: 'Best sellers', story: 'Brand story', editorial: 'Curated collections', benefits: 'Why shop with us', reviews: 'Family reviews', newsletter: 'Newsletter', announcement: 'Announcement' } as Record<SectionConfig['kind'], string>)[section.kind]}</h3><label className="studio-field">Headline<textarea rows={2} maxLength={120} value={section.title || ''} onChange={event => updateSection(section.id, { title: event.target.value })} /></label><label className="studio-field">Supporting text<textarea rows={3} maxLength={500} value={section.text || ''} onChange={event => updateSection(section.id, { text: event.target.value })} /></label>{(section.kind === 'hero' || section.kind === 'story') && <label className="studio-field">Image URL<input type="url" value={section.image || ''} placeholder="https://..." onChange={event => updateSection(section.id, { image: event.target.value })} /></label>}</div>)}</div>
+        <div className="studio-section-list">{draft.homepage.map((section, index) => <div className="studio-section-row" key={section.id}><div><strong>{SECTION_LABELS[section.kind]}</strong><label><input type="checkbox" checked={section.enabled} onChange={event => updateSection(section.id, { enabled: event.target.checked })} /> Show section</label></div><div className="studio-order"><button type="button" disabled={index === 0} aria-label={`Move ${section.kind} up`} onClick={() => moveSection(index, -1)}><ArrowUp size={16} /></button><button type="button" disabled={index === draft.homepage.length - 1} aria-label={`Move ${section.kind} down`} onClick={() => moveSection(index, 1)}><ArrowDown size={16} /></button></div></div>)}</div>
+        <div className="studio-fields">{draft.homepage.map(section => <div key={section.id} className="studio-section-fields"><h3>{SECTION_LABELS[section.kind]}</h3><label className="studio-field">Headline<textarea rows={2} maxLength={120} value={section.title || ''} onChange={event => updateSection(section.id, { title: event.target.value })} /></label><label className="studio-field">Supporting text<textarea rows={3} maxLength={500} value={section.text || ''} onChange={event => updateSection(section.id, { text: event.target.value })} /></label>{(section.kind === 'hero' || section.kind === 'story' || section.kind === 'showcase') && <><label className="studio-field">Image URL<input type="url" value={section.image || ''} placeholder="https://..." onChange={event => updateSection(section.id, { image: event.target.value || undefined })} /></label><label className="studio-field">Video URL (optional MP4)<input type="url" value={section.videoUrl || ''} placeholder="https://..." onChange={event => updateSection(section.id, { videoUrl: event.target.value || undefined })} /></label></>}</div>)}
+          <div className="studio-section-fields">
+            <h3>Storefront copy</h3>
+            <label className="studio-field">Hero kicker<input type="text" maxLength={80} value={draft.copy?.heroKicker || ''} onChange={event => updateCopy({ heroKicker: event.target.value })} /></label>
+            <label className="studio-field">Catalog description<textarea rows={2} maxLength={240} value={draft.copy?.catalogDescription || ''} onChange={event => updateCopy({ catalogDescription: event.target.value })} /></label>
+            <label className="studio-field">Footer description<textarea rows={2} maxLength={240} value={draft.copy?.footerDescription || ''} onChange={event => updateCopy({ footerDescription: event.target.value })} /></label>
+            <label className="studio-field">Footer locations<input type="text" maxLength={80} value={draft.copy?.footerLocations || ''} onChange={event => updateCopy({ footerLocations: event.target.value })} /></label>
+          </div>
+        </div>
       </>}
-      {step === 'review' && <><div className="studio-panel-title"><h2>Ready when you are</h2><p>Check your store, then publish this design. Your existing product data stays intact.</p></div><div className="studio-checklist"><div><Check size={16} /> Theme selected: {theme.name}</div><div className={contrastOkay ? '' : 'needs-work'}><Check size={16} /> Text is easy to read</div><div className={ready ? '' : 'needs-work'}><Check size={16} /> Homepage has an opening and products</div></div><div className="studio-publish-box"><span>Current live design</span><strong>Version {publishedVersion}</strong><p>{canPublish ? 'Publishing updates the local development storefront. A production release will use the Rooqx backend.' : 'Publishing is available in the development demo. This production preview cannot change shared store data.'}</p><button type="button" disabled={!ready || busy || !canPublish} onClick={publish}><UploadCloud size={18} /> {busy ? 'Publishing…' : 'Publish demo design'}</button>{message && <p role="status">{message}</p>}</div></>}
+      {step === 'review' && <><div className="studio-panel-title"><h2>Ready when you are</h2><p>Check your store, then publish this design. Your existing product data stays intact.</p></div><div className="studio-checklist"><div><Check size={16} /> Theme selected: {theme.name}</div><div className={contrastOkay ? '' : 'needs-work'}><Check size={16} /> Text is easy to read</div><div className={ready ? '' : 'needs-work'}><Check size={16} /> Homepage has an opening and products</div></div><div className="studio-publish-box"><span>Current live design</span><strong>Version {publishedVersion}</strong><p>{canPublish ? 'Publishing updates the local development storefront. A production release will use the Rooqx backend.' : 'Publishing is available in the development demo. This production preview cannot change shared store data.'}</p><button type="button" disabled={!ready || busy || !canPublish} onClick={publish}><UploadCloud size={18} /> {busy ? 'Publishing…' : 'Publish demo design'}</button>{versions.length > 1 && canPublish && <div style={{ marginTop: 12 }}><small style={{ display: 'block', marginBottom: 6 }}>Version history</small><div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{versions.filter(v => v !== publishedVersion).map(v => <button key={v} type="button" disabled={busy} onClick={() => rollback(v)} style={{ padding: '4px 10px', fontSize: 12 }}>Rollback to v{v}</button>)}</div></div>}{message && <p role="status">{message}</p>}</div></>}
     </div><div className="studio-sidebar-bottom"><button type="button" onClick={() => setDraft(publishedConfig)}><RotateCcw size={15} /> Reset to published design</button><span>{hasDraftChanges ? 'Changes saved locally as a draft' : 'Published design loaded'}</span></div></aside>
     <main className="studio-preview" id="studio-preview"><div className="studio-preview-bar"><div><span className="studio-live-dot" /><strong>Live preview</strong><span>{snapshot.merchant.name} · {theme.name}</span></div><div className="studio-device-switch" aria-label="Preview size">{(['desktop', 'tablet', 'mobile'] as const).map(value => { const Icon = value === 'desktop' ? Monitor : value === 'tablet' ? Tablet : Smartphone; return <button key={value} type="button" aria-label={`${value} preview`} aria-pressed={device === value} onClick={() => setDevice(value)}><Icon size={17} /></button>; })}</div></div><div className="studio-preview-stage" ref={previewStage}><div className="studio-preview-frame" style={{ width: DEVICE_WIDTH[device] * previewScale, height: previewSize.height }}><iframe key={storeId} ref={frame} title={`${snapshot.merchant.name} storefront preview`} src={basePath} onLoad={sendPreview} style={{ width: DEVICE_WIDTH[device], height: previewSize.height / previewScale, transform: `scale(${previewScale})` }} /></div></div></main></div>
   </div>;

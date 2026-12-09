@@ -13,7 +13,7 @@ export class NestBackendStorefrontGateway implements BackendStorefrontGateway {
       signal,
       cache: 'no-store',
     });
-    if (res.status === 404) return null;
+    if (res.status === 404 || res.status === 400) return null;
     if (!res.ok) {
       throw new Error(`Domain lookup failed (${res.status})`);
     }
@@ -37,7 +37,7 @@ export class NestBackendStorefrontGateway implements BackendStorefrontGateway {
       signal,
       cache: 'no-store',
     });
-    if (res.status === 404) return null;
+    if (res.status === 404 || res.status === 400) return null;
     if (!res.ok) {
       throw new Error(`Storefront snapshot fetch failed (${res.status})`);
     }

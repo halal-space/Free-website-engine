@@ -45,3 +45,26 @@ export function getMockVersionHistory(storeId: string): number[] {
   const initial = Object.hasOwn(MOCK_STORES, storeId) ? MOCK_STORES[storeId] : null;
   return (history.get(storeId) ?? [initial]).filter((snapshot): snapshot is StorefrontSnapshot => Boolean(snapshot)).map(s => s.config.publishedVersion);
 }
+
+export function rollbackMockConfig(storeId: string, targetVersion: number): StorefrontSnapshot {
+  if (process.env.NODE_ENV === 'production' || process.env.STOREFRONT_MODE === 'api') throw new Error('Mock publishing is disabled');
+  if (!isValidStoreId(storeId)) throw new Error('Invalid store ID');
+  const current = getMockPublishedSnapshot(storeId);
+  if (!current) throw new Error('Store not found');
+  const initial = Object.hasOwn(MOCK_STORES, storeId) ? MOCK_STORES[storeId] : null;
+  const entries = (history.get(storeId) ?? [initial]).filter((snapshot): snapshot is StorefrontSnapshot => Boolean(snapshot));
+  const target = entries.find(entry => entry.config.publishedVersion === targetVersion);
+  if (!target) throw new Error(`Version ${targetVersion} not found`);
+  const next: StorefrontSnapshot = {
+    ...current,
+    config: {
+      ...structuredClone(target.config),
+      storeId,
+      publishedVersion: current.config.publishedVersion + 1,
+    },
+  };
+  assertSnapshot(next, storeId);
+  history.set(storeId, [...entries, next]);
+  published.set(storeId, structuredClone(next));
+  return structuredClone(next);
+}

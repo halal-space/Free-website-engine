@@ -1,12 +1,15 @@
-import type { StorefrontSnapshot } from './types';
-import { THEME_IDS } from './theme-registry';
+import type { DesignTokens, StorefrontConfig, StorefrontSnapshot, ThemeId } from './types';
+import { THEME_IDS, THEMES } from './theme-registry';
 
 const STORE_ID = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const CURRENCY = /^[A-Z]{3}$/;
 const HOST = /^(?=.{1,253}$)[a-z0-9.-]+$/;
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
-const SECTIONS = new Set(['hero', 'featured', 'collections', 'story', 'editorial', 'benefits', 'reviews', 'newsletter', 'announcement']);
+const SECTIONS = new Set([
+  'hero', 'collections', 'featured', 'new_arrivals', 'showcase',
+  'editorial', 'benefits', 'story', 'promo', 'reviews', 'newsletter', 'announcement',
+]);
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -14,13 +17,12 @@ function record(value: unknown): value is Record<string, unknown> {
 function nonEmpty(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
-function safeImage(value: unknown): boolean {
+function safeMediaUrl(value: unknown): boolean {
   if (!nonEmpty(value)) return false;
   try {
     const url = new URL(value);
     return url.protocol === 'https:' && !url.username && !url.password;
-  }
-  catch { return false; }
+  } catch { return false; }
 }
 
 export function contrastRatio(a: string, b: string): number {
@@ -50,28 +52,8 @@ export function normalizeHost(raw: string): string | null {
 
 export function isValidStoreId(value: string): boolean { return STORE_ID.test(value); }
 
-export function assertSnapshot(value: unknown, expectedStoreId: string): asserts value is StorefrontSnapshot {
-  if (!record(value)) throw new Error('Invalid storefront response');
-  const { merchant, config, products, collections } = value;
-  if (!record(merchant) || !record(config) || !Array.isArray(products) || !Array.isArray(collections)) {
-    throw new Error('Incomplete storefront response');
-  }
-  if (merchant.id !== expectedStoreId || config.storeId !== expectedStoreId || !THEME_IDS.has(String(config.themeId))) {
-    throw new Error('Storefront identity or theme mismatch');
-  }
-  if (!nonEmpty(merchant.name) || !nonEmpty(merchant.email) || !nonEmpty(merchant.about)
-    || !nonEmpty(merchant.logoText) || !nonEmpty(merchant.tagline) || !CURRENCY.test(String(merchant.currency))
-    || !Array.isArray(merchant.domains) || merchant.domains.length === 0
-    || merchant.domains.some(d => typeof d !== 'string' || normalizeHost(d) !== d)
-    || !record(merchant.policies)
-    || Object.values(merchant.policies).some(policy => typeof policy !== 'string')) {
-    throw new Error('Invalid merchant data');
-  }
-  if (config.schemaVersion !== 1 || typeof config.publishedVersion !== 'number' || !Number.isInteger(config.publishedVersion) || config.publishedVersion < 0 || !Array.isArray(config.homepage)
-    || !record(config.seo) || !nonEmpty(config.seo.description) || !record(config.tokens)) {
-    throw new Error('Unsupported storefront configuration');
-  }
-  const t = config.tokens;
+export function validateDesignTokens(t: unknown, label = 'Design tokens'): asserts t is DesignTokens {
+  if (!record(t)) throw new Error(`${label} must be an object`);
   if (!(['primary', 'secondary', 'accent', 'hover', 'background', 'surface', 'text', 'muted', 'border'] as const).every(key => typeof t[key] === 'string' && HEX_COLOR.test(t[key]))
     || !['sans', 'serif', 'rounded'].includes(String(t.displayFont))
     || !['sans', 'serif'].includes(String(t.bodyFont))
@@ -87,18 +69,80 @@ export function assertSnapshot(value: unknown, expectedStoreId: string): asserts
     || !['thin', 'strong'].includes(String(t.borderWidth))
     || !['none', 'soft'].includes(String(t.shadow))
     || !['full', 'subtle', 'none'].includes(String(t.motion))) {
-    throw new Error('Invalid design tokens');
+    throw new Error(`Invalid ${label.toLowerCase()}`);
   }
   if (contrastRatio(t.text as string, t.background as string) < 4.5
     || contrastRatio(t.text as string, t.surface as string) < 4.5
     || contrastRatio(t.muted as string, t.background as string) < 4.5) {
-    throw new Error('Design tokens have insufficient text contrast');
+    throw new Error(`${label} have insufficient text contrast`);
   }
+}
+
+export function migrateConfigV1ToV2(raw: unknown): StorefrontConfig {
+  if (!record(raw)) throw new Error('Unsupported storefront configuration');
+  const version = raw.schemaVersion;
+  if (version === 2) return raw as unknown as StorefrontConfig;
+  if (version !== 1) throw new Error('Unsupported storefront configuration');
+  const themeId = raw.themeId as ThemeId;
+  const tokens = raw.tokens as DesignTokens;
+  const existingByTheme = record(raw.tokensByTheme) ? raw.tokensByTheme : {};
+  return {
+    ...(raw as unknown as Omit<StorefrontConfig, 'schemaVersion'>),
+    schemaVersion: 2,
+    tokensByTheme: {
+      ...existingByTheme,
+      ...(THEME_IDS.has(String(themeId)) && tokens ? { [themeId]: tokens } : {}),
+    },
+  };
+}
+
+export function assertSnapshot(value: unknown, expectedStoreId: string): asserts value is StorefrontSnapshot {
+  if (!record(value)) throw new Error('Invalid storefront response');
+  const { merchant, products, collections } = value;
+  const rawConfig = value.config;
+  if (!record(merchant) || !record(rawConfig) || !Array.isArray(products) || !Array.isArray(collections)) {
+    throw new Error('Incomplete storefront response');
+  }
+  const config = migrateConfigV1ToV2(rawConfig);
+  value.config = config;
+
+  if (merchant.id !== expectedStoreId || config.storeId !== expectedStoreId || !THEME_IDS.has(String(config.themeId))) {
+    throw new Error('Storefront identity or theme mismatch');
+  }
+  if (!nonEmpty(merchant.name) || !nonEmpty(merchant.email) || !nonEmpty(merchant.about)
+    || !nonEmpty(merchant.logoText) || !nonEmpty(merchant.tagline) || !CURRENCY.test(String(merchant.currency))
+    || !Array.isArray(merchant.domains) || merchant.domains.length === 0
+    || merchant.domains.some(d => typeof d !== 'string' || normalizeHost(d) !== d)
+    || !record(merchant.policies)
+    || Object.values(merchant.policies).some(policy => typeof policy !== 'string')) {
+    throw new Error('Invalid merchant data');
+  }
+  if (config.schemaVersion !== 2 || typeof config.publishedVersion !== 'number' || !Number.isInteger(config.publishedVersion) || config.publishedVersion < 0 || !Array.isArray(config.homepage)
+    || !record(config.seo) || !nonEmpty(config.seo.description) || !record(config.tokens)) {
+    throw new Error('Unsupported storefront configuration');
+  }
+
+  validateDesignTokens(config.tokens, 'Design tokens');
+  const themeManifest = THEMES.find(theme => theme.id === config.themeId);
+  if (themeManifest) {
+    validateDesignTokens(themeManifest.defaults.light, `${themeManifest.id} light theme defaults`);
+    validateDesignTokens(themeManifest.defaults.dark, `${themeManifest.id} dark theme defaults`);
+  }
+  if (config.tokensByTheme !== undefined) {
+    if (!record(config.tokensByTheme)) throw new Error('Invalid tokensByTheme');
+    for (const [key, themeTokens] of Object.entries(config.tokensByTheme)) {
+      if (!THEME_IDS.has(key)) throw new Error(`Unknown theme in tokensByTheme: ${key}`);
+      if (themeTokens !== undefined) validateDesignTokens(themeTokens, `Design tokens for ${key}`);
+    }
+  }
+
   if (config.homepage.length > 12 || new Set(config.homepage.map(s => record(s) ? s.id : undefined)).size !== config.homepage.length
     || config.homepage.some(s => !record(s) || !nonEmpty(s.id) || !SECTIONS.has(String(s.kind))
     || typeof s.enabled !== 'boolean' || (s.title !== undefined && typeof s.title !== 'string')
-    || (s.text !== undefined && typeof s.text !== 'string') || (s.image !== undefined && !safeImage(s.image))
-    || (s.kind === 'hero' && s.enabled && (!nonEmpty(s.title) || !safeImage(s.image))))
+    || (s.text !== undefined && typeof s.text !== 'string') || (s.image !== undefined && !safeMediaUrl(s.image))
+    || (s.videoUrl !== undefined && !safeMediaUrl(s.videoUrl))
+    || (s.productId !== undefined && !nonEmpty(s.productId))
+    || (s.kind === 'hero' && s.enabled && (!nonEmpty(s.title) || !safeMediaUrl(s.image))))
     || !Array.isArray(config.navigation)
     || config.navigation.some(link => !record(link) || !nonEmpty(link.label)
       || typeof link.href !== 'string' || !link.href.startsWith('/') || link.href.startsWith('//')
@@ -107,7 +151,7 @@ export function assertSnapshot(value: unknown, expectedStoreId: string): asserts
   }
   if (config.editorialCollections !== undefined && (!Array.isArray(config.editorialCollections)
     || config.editorialCollections.length > 8 || config.editorialCollections.some(item => !record(item) || !nonEmpty(item.collectionId)
-      || !nonEmpty(item.title) || !nonEmpty(item.description) || !safeImage(item.image) || !nonEmpty(item.tag)))) {
+      || !nonEmpty(item.title) || !nonEmpty(item.description) || !safeMediaUrl(item.image) || !nonEmpty(item.tag)))) {
     throw new Error('Invalid editorial collections');
   }
   if (config.benefits !== undefined && (!Array.isArray(config.benefits) || config.benefits.length > 8
@@ -125,19 +169,21 @@ export function assertSnapshot(value: unknown, expectedStoreId: string): asserts
     || (config.copy.filterNote !== undefined && (!record(config.copy.filterNote) || !nonEmpty(config.copy.filterNote.title) || !nonEmpty(config.copy.filterNote.text)))
     || (config.copy.footerDescription !== undefined && typeof config.copy.footerDescription !== 'string')
     || (config.copy.footerLocations !== undefined && typeof config.copy.footerLocations !== 'string')
-    || (config.copy.about !== undefined && (!record(config.copy.about) || !nonEmpty(config.copy.about.heading) || !safeImage(config.copy.about.image)
+    || (config.copy.about !== undefined && (!record(config.copy.about) || !nonEmpty(config.copy.about.heading) || !safeMediaUrl(config.copy.about.image)
       || !Array.isArray(config.copy.about.pillars) || config.copy.about.pillars.length > 6
       || config.copy.about.pillars.some(pillar => !record(pillar) || !nonEmpty(pillar.title) || !nonEmpty(pillar.text))
       || (config.copy.about.packaging !== undefined && (!record(config.copy.about.packaging) || !nonEmpty(config.copy.about.packaging.title) || !nonEmpty(config.copy.about.packaging.text))))))) {
     throw new Error('Invalid template copy');
   }
   if (products.some(p => !record(p) || p.storeId !== expectedStoreId || !nonEmpty(p.id) || !SLUG.test(String(p.slug))
-    || !nonEmpty(p.name) || !CURRENCY.test(String(p.currency)) || p.currency !== merchant.currency || !safeImage(p.image)
+    || !nonEmpty(p.name) || !CURRENCY.test(String(p.currency)) || p.currency !== merchant.currency || !safeMediaUrl(p.image)
     || !Number.isInteger(p.priceMinor) || Number(p.priceMinor) < 0 || !Array.isArray(p.images)
-    || p.images.some((image: unknown) => !safeImage(image)) || typeof p.available !== 'boolean'
+    || p.images.some((image: unknown) => !safeMediaUrl(image))
+    || (p.videoUrl !== undefined && !safeMediaUrl(p.videoUrl))
+    || typeof p.available !== 'boolean'
     || !nonEmpty(p.collectionId))
     || collections.some(c => !record(c) || c.storeId !== expectedStoreId || !nonEmpty(c.id)
-      || !SLUG.test(String(c.slug)) || !nonEmpty(c.name) || !safeImage(c.image))
+      || !SLUG.test(String(c.slug)) || !nonEmpty(c.name) || !safeMediaUrl(c.image))
     || new Set(products.map(p => record(p) ? p.id : undefined)).size !== products.length
     || new Set(products.map(p => record(p) ? p.slug : undefined)).size !== products.length
     || new Set(collections.map(c => record(c) ? c.id : undefined)).size !== collections.length
@@ -151,7 +197,7 @@ export function assertSnapshot(value: unknown, expectedStoreId: string): asserts
   if (merchant.testimonials !== undefined && (!Array.isArray(merchant.testimonials) || merchant.testimonials.length > 20
     || merchant.testimonials.some(item => !record(item) || !nonEmpty(item.id) || !nonEmpty(item.author)
       || !nonEmpty(item.quote) || !Number.isInteger(item.rating) || Number(item.rating) < 1 || Number(item.rating) > 5
-      || (item.avatar !== undefined && !safeImage(item.avatar))
+      || (item.avatar !== undefined && !safeMediaUrl(item.avatar))
       || (item.productSlug !== undefined && (!SLUG.test(String(item.productSlug)) || !products.some(product => record(product) && product.slug === item.productSlug)))))) {
     throw new Error('Invalid testimonials');
   }
@@ -160,5 +206,12 @@ export function assertSnapshot(value: unknown, expectedStoreId: string): asserts
     || (product.presentation.colors !== undefined && (!Array.isArray(product.presentation.colors)
       || product.presentation.colors.some(color => !record(color) || !nonEmpty(color.name) || typeof color.hex !== 'string' || !HEX_COLOR.test(color.hex))))))) {
     throw new Error('Invalid product presentation');
+  }
+  if (products.some(product => record(product) && product.details !== undefined && (!record(product.details)
+    || (product.details.highlights !== undefined && (!Array.isArray(product.details.highlights) || product.details.highlights.length > 8))
+    || (product.details.attributes !== undefined && (!Array.isArray(product.details.attributes) || product.details.attributes.length > 60))
+    || (product.details.sections !== undefined && (!Array.isArray(product.details.sections) || product.details.sections.length > 10))
+    || (product.details.faqs !== undefined && (!Array.isArray(product.details.faqs) || product.details.faqs.length > 12))))) {
+    throw new Error('Invalid product details');
   }
 }

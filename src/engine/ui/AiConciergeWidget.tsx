@@ -84,7 +84,7 @@ export function AiConciergeWidget({
   }
 
   return (
-    <div style={{ position: 'fixed', bottom: 20, right: 20, zIndex: 60 }}>
+    <div className="sf-concierge-root">
       {open && (
         <div
           style={{

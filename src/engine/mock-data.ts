@@ -32,11 +32,12 @@ export const MOCK_STORES: Record<string, StorefrontSnapshot> = {
       testimonials: storeReviews.map(review => ({ ...review })),
     },
     config: {
-      schemaVersion: 1,
+      schemaVersion: 2,
       storeId,
       publishedVersion: 1,
       themeId: 'modern-care',
       tokens: THEME_DEFAULTS['modern-care'],
+      tokensByTheme: { 'modern-care': THEME_DEFAULTS['modern-care'] },
       homepage: [
         { id: 'hero', kind: 'hero', enabled: true, title: 'Beautiful essentials for every little adventure.', text: "Discover thoughtfully selected baby and children's essentials designed to bring comfort, joy, and style to everyday moments.", image: 'https://images.unsplash.com/photo-1515488042361-ee00e0ddd4e4?auto=format&fit=crop&w=2200&q=88' },
         { id: 'collections', kind: 'collections', enabled: true, title: 'Featured Categories', text: 'Artisanal essentials, heirlooms, and daily provisions thoughtfully arranged for every stage of early childhood.' },
