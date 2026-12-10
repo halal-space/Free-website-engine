@@ -7,11 +7,11 @@ import type { PagePlan, StorefrontConfig, StorefrontSnapshot } from '../types';
 import { Storefront } from './Storefront';
 
 function getAllowedHubOrigins(hubOrigin?: string): string[] {
-  const origins = [window.location.origin];
+  const origins = [window.location.origin, 'https://hub.onrooqx.com'];
   if (hubOrigin) {
     for (const item of hubOrigin.split(',')) {
       const trimmed = item.trim();
-      if (trimmed) origins.push(trimmed);
+      if (trimmed && !origins.includes(trimmed)) origins.push(trimmed);
     }
   }
   return origins;
