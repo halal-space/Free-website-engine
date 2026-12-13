@@ -148,10 +148,10 @@ export function assertSnapshot(value: unknown, expectedStoreId: string): asserts
 
   if (config.homepage.length > 12 || new Set(config.homepage.map(s => record(s) ? s.id : undefined)).size !== config.homepage.length
     || config.homepage.some(s => !record(s) || !nonEmpty(s.id) || !SECTIONS.has(String(s.kind))
-    || typeof s.enabled !== 'boolean' || (s.title !== undefined && typeof s.title !== 'string')
-    || (s.text !== undefined && typeof s.text !== 'string') || (s.image !== undefined && !safeMediaUrl(s.image))
-    || (s.videoUrl !== undefined && !safeMediaUrl(s.videoUrl))
-    || (s.productId !== undefined && !nonEmpty(s.productId))
+    || typeof s.enabled !== 'boolean' || (s.title != null && typeof s.title !== 'string')
+    || (s.text != null && typeof s.text !== 'string') || (s.image != null && !safeMediaUrl(s.image))
+    || (s.videoUrl != null && !safeMediaUrl(s.videoUrl))
+    || (s.productId != null && !nonEmpty(s.productId))
     || (s.kind === 'hero' && s.enabled && (!nonEmpty(s.title) || !safeMediaUrl(s.image))))
     || !Array.isArray(config.navigation)
     || config.navigation.some(link => !record(link) || !nonEmpty(link.label)
@@ -189,7 +189,7 @@ export function assertSnapshot(value: unknown, expectedStoreId: string): asserts
     || !nonEmpty(p.name) || !CURRENCY.test(String(p.currency)) || p.currency !== merchant.currency || !safeMediaUrl(p.image)
     || !Number.isInteger(p.priceMinor) || Number(p.priceMinor) < 0 || !Array.isArray(p.images)
     || p.images.some((image: unknown) => !safeMediaUrl(image))
-    || (p.videoUrl !== undefined && !safeMediaUrl(p.videoUrl))
+    || (p.videoUrl != null && !safeMediaUrl(p.videoUrl))
     || typeof p.available !== 'boolean'
     || !nonEmpty(p.collectionId))
     || collections.some(c => !record(c) || c.storeId !== expectedStoreId || !nonEmpty(c.id)
@@ -204,24 +204,24 @@ export function assertSnapshot(value: unknown, expectedStoreId: string): asserts
   if (config.editorialCollections?.some(item => !collections.some(c => record(c) && c.id === item.collectionId))) {
     throw new Error('Editorial collection references an unknown collection');
   }
-  if (merchant.testimonials !== undefined && (!Array.isArray(merchant.testimonials) || merchant.testimonials.length > 20
+  if (merchant.testimonials != null && (!Array.isArray(merchant.testimonials) || merchant.testimonials.length > 20
     || merchant.testimonials.some(item => !record(item) || !nonEmpty(item.id) || !nonEmpty(item.author)
       || !nonEmpty(item.quote) || !Number.isInteger(item.rating) || Number(item.rating) < 1 || Number(item.rating) > 5
-      || (item.avatar !== undefined && !safeMediaUrl(item.avatar))
-      || (item.productSlug !== undefined && (!SLUG.test(String(item.productSlug)) || !products.some(product => record(product) && product.slug === item.productSlug)))))) {
+      || (item.avatar != null && !safeMediaUrl(item.avatar))
+      || (item.productSlug != null && (!SLUG.test(String(item.productSlug)) || !products.some(product => record(product) && product.slug === item.productSlug)))))) {
     throw new Error('Invalid testimonials');
   }
-  if (products.some(product => record(product) && product.presentation !== undefined && (!record(product.presentation)
-    || (product.presentation.compareAtPriceMinor !== undefined && (!Number.isInteger(product.presentation.compareAtPriceMinor) || Number(product.presentation.compareAtPriceMinor) < Number(product.priceMinor)))
-    || (product.presentation.colors !== undefined && (!Array.isArray(product.presentation.colors)
+  if (products.some(product => record(product) && product.presentation != null && (!record(product.presentation)
+    || (product.presentation.compareAtPriceMinor != null && (!Number.isInteger(product.presentation.compareAtPriceMinor) || Number(product.presentation.compareAtPriceMinor) < Number(product.priceMinor)))
+    || (product.presentation.colors != null && (!Array.isArray(product.presentation.colors)
       || product.presentation.colors.some(color => !record(color) || !nonEmpty(color.name) || typeof color.hex !== 'string' || !HEX_COLOR.test(color.hex))))))) {
     throw new Error('Invalid product presentation');
   }
-  if (products.some(product => record(product) && product.details !== undefined && (!record(product.details)
-    || (product.details.highlights !== undefined && (!Array.isArray(product.details.highlights) || product.details.highlights.length > 8))
-    || (product.details.attributes !== undefined && (!Array.isArray(product.details.attributes) || product.details.attributes.length > 60))
-    || (product.details.sections !== undefined && (!Array.isArray(product.details.sections) || product.details.sections.length > 10))
-    || (product.details.faqs !== undefined && (!Array.isArray(product.details.faqs) || product.details.faqs.length > 12))))) {
+  if (products.some(product => record(product) && product.details != null && (!record(product.details)
+    || (product.details.highlights != null && (!Array.isArray(product.details.highlights) || product.details.highlights.length > 8))
+    || (product.details.attributes != null && (!Array.isArray(product.details.attributes) || product.details.attributes.length > 60))
+    || (product.details.sections != null && (!Array.isArray(product.details.sections) || product.details.sections.length > 10))
+    || (product.details.faqs != null && (!Array.isArray(product.details.faqs) || product.details.faqs.length > 12))))) {
     throw new Error('Invalid product details');
   }
 }
