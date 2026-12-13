@@ -1,0 +1,23 @@
+name = "rooqx-storefront-engine"
+main = ".open-next/worker.js"
+compatibility_date = "2026-08-03"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = ".open-next/assets"
+binding = "ASSETS"
+
+[observability]
+enabled = true
+
+[vars]
+BACKEND_API_URL = "https://rooqx-seller-service-backend.onrender.com"
+NEXT_PUBLIC_BACKEND_URL = "https://rooqx-seller-service-backend.onrender.com"
+STOREFRONT_MODE = "api"
+NEXT_PUBLIC_HUB_ORIGIN = "https://hub.onrooqx.com"
+
+# Attach *.onrooqx.com/* via Cloudflare Dashboard -> Workers -> Settings -> Domains & Routes,
+# or uncomment below once r2.onrooqx.com / api.onrooqx.com are DNS-only or have dedicated routes:
+# routes = [
+#   { pattern = "*.onrooqx.com/*", zone_name = "onrooqx.com" }
+# ]
