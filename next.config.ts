@@ -6,7 +6,8 @@ const nextConfig: NextConfig = {
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },
-      { protocol: 'https', hostname: '*r2.onrooqx.com' },
+      { protocol: 'https', hostname: '**.onrooqx.com' },
+      { protocol: 'https', hostname: '**.r2.dev' },
     ],
   },
 };

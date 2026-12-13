@@ -24,6 +24,7 @@ import type {
   StorefrontSnapshot,
 } from '../../types';
 import { formatMinorAmount } from '../../money';
+import { readableInk } from '../../validation';
 import { searchProducts } from '../../search-products';
 import { CartPage, CheckoutPage, ConfirmationPage, TrackingPage } from '../../ui/commerce';
 import { StoreImage } from '../../ui/StoreImage';
@@ -44,6 +45,17 @@ import {
 const path = (base: string, part: string) => `${base}${part === '/' ? '' : part}` || '/';
 
 function gsStyle(tokens: DesignTokens): CSSProperties {
+  const displayFont =
+    tokens.displayFont === 'serif'
+      ? '"Playfair Display", "Cormorant Garamond", Georgia, serif'
+      : tokens.displayFont === 'rounded'
+        ? '"Trebuchet MS", sans-serif'
+        : '"Manrope Variable", "Manrope", "Plus Jakarta Sans", Arial, sans-serif';
+  const bodyFont =
+    tokens.bodyFont === 'serif'
+      ? 'Georgia, serif'
+      : '"Inter Variable", "Inter", "Plus Jakarta Sans", Arial, sans-serif';
+
   return {
     '--gs-bg': tokens.background,
     '--gs-surface': tokens.surface,
@@ -53,6 +65,17 @@ function gsStyle(tokens: DesignTokens): CSSProperties {
     '--gs-line': tokens.border,
     '--gs-accent': tokens.accent,
     '--gs-accent-strong': tokens.hover,
+    '--gs-accent-ink': readableInk(tokens.accent),
+    '--gs-font-display': displayFont,
+    '--gs-font-sans': bodyFont,
+    '--gs-radius-card': tokens.radius === 'soft' ? '1rem' : '0.375rem',
+    '--gs-radius-panel': tokens.radius === 'soft' ? '1.25rem' : '0.5rem',
+    '--gs-radius-btn':
+      tokens.buttonShape === 'square'
+        ? '0.25rem'
+        : tokens.buttonShape === 'pill'
+          ? '9999px'
+          : '0.625rem',
   } as CSSProperties;
 }
 
