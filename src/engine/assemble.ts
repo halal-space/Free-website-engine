@@ -1,4 +1,4 @@
-import type { PagePlan, PageRoute, SectionConfig, StorefrontSnapshot } from './types';
+import type { PagePlan, PageRoute, Product, SectionConfig, StorefrontSnapshot } from './types';
 
 const POLICY_SLUGS = new Set(['privacy', 'terms', 'shipping', 'returns']);
 
@@ -13,24 +13,35 @@ export function parseStorefrontRoute(segments: string[], query = ''): PageRoute 
     if (head === 'favorites') return { kind: 'favorites' };
     if (head === 'cart') return { kind: 'cart' };
     if (head === 'checkout') return { kind: 'checkout' };
-    if (head === 'track-order') return { kind: 'tracking' };
+    if (head === 'track-order') return query ? { kind: 'tracking', query } : { kind: 'tracking' };
   }
   if (segments.length === 2 && slug) {
-    if (head === 'collections') return { kind: 'collection', slug };
-    if (head === 'products') return { kind: 'product', slug };
+    if (head === 'collections') return query ? { kind: 'collection', slug, query } : { kind: 'collection', slug };
+    if (head === 'products') return query ? { kind: 'product', slug, query } : { kind: 'product', slug };
     if (head === 'policies' && POLICY_SLUGS.has(slug)) return { kind: 'policy', slug };
     if (head === 'order' && slug === 'confirmation') return { kind: 'confirmation' };
   }
   return null;
 }
 
-export function assemblePage(snapshot: StorefrontSnapshot, route: PageRoute): PagePlan | null {
+export function assemblePage(
+  snapshot: StorefrontSnapshot,
+  route: PageRoute,
+  options?: { product?: Product },
+): PagePlan | null {
   const { merchant, config, products, collections } = snapshot;
-  if (merchant.id !== config.storeId || products.some(p => p.storeId !== merchant.id) || collections.some(c => c.storeId !== merchant.id)) {
+  if (
+    merchant.id !== config.storeId ||
+    products.some(p => p.storeId !== merchant.id) ||
+    collections.some(c => c.storeId !== merchant.id) ||
+    (options?.product && options.product.storeId !== merchant.id)
+  ) {
     throw new Error('Storefront data crossed a tenant boundary');
   }
 
-  const product = route.kind === 'product' ? products.find(p => p.slug === route.slug) : undefined;
+  const product = route.kind === 'product'
+    ? (options?.product ?? products.find(p => p.slug === route.slug))
+    : undefined;
   const collection = route.kind === 'collection' ? collections.find(c => c.slug === route.slug) : undefined;
   if ((route.kind === 'product' && !product) || (route.kind === 'collection' && !collection)) return null;
 

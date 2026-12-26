@@ -8,6 +8,19 @@ import { StoreImage } from './StoreImage';
 import { addCartLine, readCart, writeCart, type CartLine } from './cart-state';
 import { clearFavorites, readFavorites, toggleFavorite } from './favorites-state';
 import { formatMinorAmount } from '../money';
+import {
+  buildSellerWhatsAppProductUrl,
+  buildVariantOptionsLabel,
+  findVariantByOptions,
+  formatVariantShortLabel,
+  getAlternativeInStockVariants,
+  getSelectedOptionsForVariant,
+  getVariantEffectivePriceMinor,
+  isProductVariantOrderable,isVariantLocallyAvailable,variantAvailabilityLabel,
+  resolveRequestedVariant,
+} from '../product-variants';
+import { sortCatalogItemsStable } from '../catalog-loader';
+import { useCatalogLoader } from './use-catalog-loader';
 import { BagDrawer, SearchDialog, WishlistDrawer, WishlistLine } from './StorefrontPanels';
 import { ThemeToggle } from './shared/ThemeToggle';
 
@@ -73,31 +86,15 @@ function resolveActiveVariant(product: Product, selectedOptions: Record<string, 
   const options = product.options;
   if (!variants?.length) return undefined;
   if (!options?.length) return variants[0];
-  return (
-    variants.find((variant) =>
-      options.every((option) => {
-        const selectedVal = selectedOptions[option.name];
-        if (!selectedVal) return true;
-        const variantVal = variant.optionValues[option.name] ?? variant.optionValues[option.id];
-        const valueObj = option.values.find((v) => v.value === selectedVal);
-        return variantVal === selectedVal || (valueObj ? variantVal === valueObj.id : false);
-      }),
-    ) ?? variants[0]
-  );
+  return findVariantByOptions(product, selectedOptions);
 }
 
 function buildOptionsLabel(options: ProductOption[] | undefined, selected: Record<string, string>): string | undefined {
-  if (!options?.length) return undefined;
-  const parts = options
-    .map((option) => (selected[option.name] ? `${option.name}: ${selected[option.name]}` : ''))
-    .filter(Boolean);
-  return parts.length ? parts.join(' · ') : undefined;
+  return buildVariantOptionsLabel(options, selected);
 }
 
 function isVariantInStock(product: Product, variant?: ProductVariant): boolean {
-  if (!product.available) return false;
-  if (variant) return variant.stockQuantity > 0;
-  return true;
+  return isProductVariantOrderable(product, variant);
 }
 
 export function ModernCareHeader({
@@ -107,6 +104,8 @@ export function ModernCareHeader({
   announcements,
   copy,
   basePath,
+  demo = true,
+  backendUrl = '',
 }: {
   merchant: Merchant;
   collections: Collection[];
@@ -114,13 +113,15 @@ export function ModernCareHeader({
   announcements: string[];
   copy?: StorefrontCopy;
   basePath: string;
+  demo?: boolean;
+  backendUrl?: string;
 }) {
   const [announcement, setAnnouncement] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [panel, setPanel] = useState<'cart' | 'favorites' | 'search' | 'account' | null>(null);
   const [lines, setLines] = useStoredCart(merchant.id);
   const favorites = useFavorites(merchant.id);
-  const count = lines.reduce((sum, line) => sum + (products.some((product) => product.id === line.productId) ? line.quantity : 0), 0);
+  const count = lines.reduce((sum, line) => sum + line.quantity, 0);
 
   useEffect(() => {
     if (announcements.length < 2) return;
@@ -309,6 +310,8 @@ export function ModernCareHeader({
           basePath={basePath}
           currency={merchant.currency}
           copy={copy}
+          demo={demo}
+          backendUrl={backendUrl}
           onClose={() => setPanel(null)}
         />
       )}
@@ -335,7 +338,17 @@ export function ModernCareHeader({
   );
 }
 
-export function ProductCard({ product, collection, basePath }: { product: Product; collection?: Collection; basePath: string }) {
+export function ProductCard({
+  product,
+  collection,
+  basePath,
+  onNavigate,
+}: {
+  product: Product;
+  collection?: Collection;
+  basePath: string;
+  onNavigate?: () => void;
+}) {
   const hasOptions = Boolean(product.options?.length);
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>(() => getInitialSelectedOptions(product));
   const [selectedColor, setSelectedColor] = useState(product.presentation?.colors?.[0]?.name || '');
@@ -343,11 +356,16 @@ export function ProductCard({ product, collection, basePath }: { product: Produc
   const [added, setAdded] = useState(false);
   const favorites = useFavorites(product.storeId);
   const isFavorite = favorites.includes(product.id);
-  const productUrl = href(basePath, `/products/${product.slug}`);
 
   const activeVariant = useMemo(
-    () => (hasOptions ? resolveActiveVariant(product, selectedOptions) : undefined),
+    () => resolveActiveVariant(product, selectedOptions),
     [hasOptions, product, selectedOptions],
+  );
+  const productUrl = href(
+    basePath,
+    activeVariant?.id
+      ? `/products/${product.slug}?variant=${encodeURIComponent(activeVariant.id)}`
+      : `/products/${product.slug}`,
   );
 
   const swatchOption = useMemo(
@@ -356,7 +374,7 @@ export function ProductCard({ product, collection, basePath }: { product: Produc
   );
 
   const fallbackColors = product.presentation?.colors || [];
-  const displayPriceMinor = activeVariant?.sellingPriceMinor ?? product.priceMinor;
+  const displayPriceMinor = activeVariant ? getVariantEffectivePriceMinor(activeVariant) : product.priceMinor;
   const compareAtMinor = activeVariant?.compareAtPriceMinor ?? product.presentation?.compareAtPriceMinor;
   const onSale = Boolean(compareAtMinor && compareAtMinor > displayPriceMinor);
   const displayImage = activeVariant?.imageUrl || product.image;
@@ -364,7 +382,7 @@ export function ProductCard({ product, collection, basePath }: { product: Produc
 
   function add() {
     if (!inStock) return;
-    if (hasOptions) {
+    if (activeVariant) {
       addCartLine(product.storeId, product.id, {
         variantId: activeVariant?.id,
         optionsLabel: buildOptionsLabel(product.options, selectedOptions),
@@ -382,9 +400,9 @@ export function ProductCard({ product, collection, basePath }: { product: Produc
   }
 
   return (
-    <article className="mc-product-card">
+    <article className="mc-product-card" data-product-id={product.id}>
       <div className="mc-product-visual">
-        <Link href={productUrl} aria-label={product.name}>
+        <Link href={productUrl} aria-label={product.name} onClick={onNavigate}>
           <StoreImage src={displayImage} alt={product.name} fill sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw" />
           {product.images[1] && !activeVariant?.imageUrl && (
             <StoreImage className="mc-product-hover-image" src={product.images[1]} alt="" fill sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw" />
@@ -406,6 +424,7 @@ export function ProductCard({ product, collection, basePath }: { product: Produc
           <button onClick={() => setQuickView(true)}>
             <Eye size={15} /> Quick View
           </button>
+          {activeVariant?.availability==='available_to_order'&&<span className="mc-stock-status">{variantAvailabilityLabel(activeVariant,inStock)}</span>}
           <button onClick={add} disabled={!inStock}>
             <ShoppingBag size={15} /> {added ? 'Added' : inStock ? 'Quick Add' : 'Sold Out'}
           </button>
@@ -414,7 +433,7 @@ export function ProductCard({ product, collection, basePath }: { product: Produc
       <div className="mc-product-copy">
         <span className="mc-card-category">{collection?.name || 'Collection'}</span>
         <h3>
-          <Link href={productUrl}>{product.name}</Link>
+          <Link href={productUrl} onClick={onNavigate}>{product.name}</Link>
         </h3>
         <p>{product.presentation?.subtitle || product.description}</p>
         <div className="mc-card-bottom">
@@ -495,12 +514,18 @@ export function ProductCard({ product, collection, basePath }: { product: Produc
 
 export function ProductDetailActions({
   product,
+  merchant,
   selectedOptions: controlledOptions,
   onSelectOption,
+  onSelectVariant,
+  invalidVariantId,
 }: {
   product: Product;
+  merchant?: Pick<Merchant, 'name' | 'phone' | 'currency'>;
   selectedOptions?: Record<string, string>;
   onSelectOption?: (optionName: string, value: string) => void;
+  onSelectVariant?: (variant: ProductVariant) => void;
+  invalidVariantId?: string | null;
 }) {
   const hasOptions = Boolean(product.options?.length);
   const [internalOptions, setInternalOptions] = useState<Record<string, string>>(() => getInitialSelectedOptions(product));
@@ -515,19 +540,29 @@ export function ProductDetailActions({
   const favorites = useFavorites(product.storeId);
   const favorite = favorites.includes(product.id);
 
+  const hasVariants = Boolean(product.variants?.length);
+  const isInvalidSelection = Boolean(invalidVariantId);
   const activeVariant = useMemo(
-    () => (hasOptions ? resolveActiveVariant(product, selectedOptions) : undefined),
-    [hasOptions, product, selectedOptions],
+    () => (isInvalidSelection ? undefined : resolveActiveVariant(product, selectedOptions)),
+    [isInvalidSelection, hasOptions, product, selectedOptions],
   );
 
-  const inStock = isVariantInStock(product, activeVariant);
-  const lowStock = Boolean(
-    inStock &&
-      activeVariant &&
-      activeVariant.lowStockThreshold !== undefined &&
-      activeVariant.stockQuantity > 0 &&
-      activeVariant.stockQuantity <= activeVariant.lowStockThreshold,
+  const inStock =
+    !isInvalidSelection &&
+    (!hasOptions || !hasVariants || Boolean(activeVariant)) &&
+    isVariantInStock(product, activeVariant);
+  const alternativeVariants = useMemo(
+    () => (!inStock ? getAlternativeInStockVariants(product, activeVariant?.id) : []),
+    [inStock, product, activeVariant?.id],
   );
+  const whatsappUrl = useMemo(() => {
+    if (inStock || !merchant?.phone) return null;
+    return buildSellerWhatsAppProductUrl(merchant, product, {
+      variant: activeVariant,
+      variantLabel: activeVariant ? buildOptionsLabel(product.options, selectedOptions) : undefined,
+      reason: isInvalidSelection ? 'invalid_variant' : 'sold_out',
+    });
+  }, [inStock, merchant, product, activeVariant, selectedOptions, isInvalidSelection]);
 
   function selectOption(optionName: string, value: string) {
     if (onSelectOption) {
@@ -539,6 +574,7 @@ export function ProductDetailActions({
 
   function add() {
     if (!inStock) return;
+    if (hasVariants && !activeVariant) return;
     if (hasOptions) {
       addCartLine(
         product.storeId,
@@ -658,24 +694,57 @@ export function ProductDetailActions({
         </>
       )}
 
-      {activeVariant && (
-        <p className={`mc-stock-status ${!inStock ? 'is-out' : lowStock ? 'is-low' : ''}`}>
-          {!inStock ? 'Out of stock' : lowStock ? `Only ${activeVariant.stockQuantity} left in stock` : 'In stock'}
+      {isInvalidSelection && (
+        <p role="alert" className="mc-stock-status is-out">
+          The selected option is no longer available. Please choose an available option below.
         </p>
+      )}
+      {!isInvalidSelection && (activeVariant || !product.available) && (
+        <p className={`mc-stock-status ${!inStock ? 'is-out' : ''}`}>
+          {variantAvailabilityLabel(activeVariant,inStock)}
+        </p>
+      )}
+
+      {!inStock && alternativeVariants.length > 0 && (
+        <div className="mc-option-group">
+          <p className="mc-detail-label">Available options</p>
+          <div className="mc-option-pills">
+            {alternativeVariants.map((variant) => (
+              <button
+                key={variant.id}
+                type="button"
+                onClick={() => onSelectVariant?.(variant)}
+              >
+                {formatVariantShortLabel(variant)} · {formatMinorAmount(getVariantEffectivePriceMinor(variant), product.currency)}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
 
       <div className="mc-detail-purchase">
         <div className="mc-qty">
-          <button type="button" aria-label="Decrease quantity" onClick={() => setQuantity((value) => Math.max(1, value - 1))}>
+          <button
+            type="button"
+            aria-label="Decrease quantity"
+            disabled={!inStock || quantity <= 1}
+            onClick={() => setQuantity((value) => Math.max(1, value - 1))}
+          >
             <Minus size={16} />
           </button>
           <span>{quantity}</span>
-          <button type="button" aria-label="Increase quantity" onClick={() => setQuantity((value) => Math.min(99, value + 1))}>
+          <button
+            type="button"
+            aria-label="Increase quantity"
+            disabled={!inStock}
+            onClick={() => setQuantity((value) => Math.min(99, value + 1))}
+          >
             <Plus size={16} />
           </button>
         </div>
         <button type="button" className="mc-button mc-button-dark" disabled={!inStock} onClick={add}>
-          <ShoppingBag size={17} /> {added ? 'Added to bag' : inStock ? 'Add to bag' : 'Sold out'}
+          <ShoppingBag size={17} />{' '}
+          {isInvalidSelection ? 'Choose an option' : added ? 'Added to bag' : inStock ? 'Add to bag' : 'Sold out'}
         </button>
         <button
           type="button"
@@ -687,6 +756,17 @@ export function ProductDetailActions({
           <Heart size={20} fill={favorite ? 'currentColor' : 'none'} />
         </button>
       </div>
+      {whatsappUrl && (
+        <a
+          className="mc-button"
+          href={whatsappUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ marginTop: 10, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+        >
+          Contact seller on WhatsApp <ArrowRight size={16} />
+        </a>
+      )}
       <p className="mc-detail-note">Shipping and payment are confirmed at checkout.</p>
     </div>
   );
@@ -694,31 +774,83 @@ export function ProductDetailActions({
 
 export function ProductDetailView({
   product,
+  merchant,
   category,
+  basePath = '',
+  initialVariantId,
   children,
 }: {
   product: Product;
+  merchant?: Pick<Merchant, 'name' | 'phone' | 'currency'>;
   category?: Collection;
+  basePath?: string;
+  initialVariantId?: string;
   children?: ReactNode;
 }) {
   const hasOptions = Boolean(product.options?.length);
-  const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>(() => getInitialSelectedOptions(product));
+  const initialResolution = useMemo(
+    () => resolveRequestedVariant(product, initialVariantId),
+    [product, initialVariantId],
+  );
+  const [invalidVariantId, setInvalidVariantId] = useState<string | null>(
+    initialResolution.status === 'invalid' ? initialResolution.requestedVariantId : null,
+  );
+  const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>(() => {
+    if (initialResolution.status === 'selected') {
+      return getSelectedOptionsForVariant(product, initialResolution.variant, false);
+    }
+    if (initialResolution.status === 'invalid') {
+      return {};
+    }
+    return getInitialSelectedOptions(product);
+  });
   const [selectedThumb, setSelectedThumb] = useState<string>('');
 
-  const activeVariant = useMemo(
-    () => (hasOptions ? resolveActiveVariant(product, selectedOptions) : undefined),
-    [hasOptions, product, selectedOptions],
+  const syncVariantUrl = useCallback(
+    (variantId?: string | null) => {
+      if (typeof window === 'undefined') return;
+      const target = variantId
+        ? href(basePath, `/products/${product.slug}?variant=${encodeURIComponent(variantId)}`)
+        : href(basePath, `/products/${product.slug}`);
+      window.history.replaceState(null, '', target);
+    },
+    [basePath, product.slug],
   );
 
+  const activeVariant = useMemo(() => {
+    if (invalidVariantId) return undefined;
+    if (hasOptions) return resolveActiveVariant(product, selectedOptions);
+    if (initialResolution.status === 'selected') return initialResolution.variant;
+    if (initialResolution.status === 'unselected') return initialResolution.defaultVariant;
+    return undefined;
+  }, [invalidVariantId, hasOptions, product, selectedOptions, initialResolution]);
+
   const mainImage = selectedThumb || activeVariant?.imageUrl || product.image;
-  const displayPriceMinor = activeVariant?.sellingPriceMinor ?? product.priceMinor;
+  const displayPriceMinor = activeVariant ? getVariantEffectivePriceMinor(activeVariant) : product.priceMinor;
   const compareAtMinor = activeVariant?.compareAtPriceMinor ?? product.presentation?.compareAtPriceMinor;
   const onSale = Boolean(compareAtMinor && compareAtMinor > displayPriceMinor);
   const details = product.presentation;
   const hasReviews = Boolean(details?.reviews?.length);
 
+  function handleSelectOption(name: string, value: string) {
+    setSelectedThumb('');
+    setInvalidVariantId(null);
+    const next = { ...selectedOptions, [name]: value };
+    setSelectedOptions(next);
+    const matched = resolveActiveVariant(product, next);
+    if (matched) syncVariantUrl(matched.id);
+  }
+
+  function handleSelectVariant(variant: ProductVariant) {
+    setSelectedThumb('');
+    setInvalidVariantId(null);
+    const nextOptions = getSelectedOptionsForVariant(product, variant, false);
+    setSelectedOptions(nextOptions);
+    syncVariantUrl(variant.id);
+  }
+
   return (
-    <div className="mc-detail-grid">
+    <div className="mc-detail-grid" data-testid="product-detail" data-product-id={product.id} data-variant-id={activeVariant?.id || ""}>
       <div className="mc-detail-gallery">
         <div className="mc-detail-main-image">
           <StoreImage src={mainImage} alt={product.name} fill priority sizes="(max-width: 900px) 100vw, 55vw" />
@@ -755,7 +887,7 @@ export function ProductDetailView({
           </div>
         )}
         <div className="mc-detail-price">
-          <strong>{formatMinorAmount(displayPriceMinor, product.currency)}</strong>
+          <strong data-testid="selected-variant-price" data-price-minor={displayPriceMinor}>{formatMinorAmount(displayPriceMinor, product.currency)}</strong>
           {onSale && compareAtMinor && (
             <>
               <s>{formatMinorAmount(compareAtMinor, product.currency)}</s>
@@ -766,15 +898,11 @@ export function ProductDetailView({
         {details?.editorialQuote && <blockquote className="mc-detail-quote">“{details.editorialQuote}”</blockquote>}
         <ProductDetailActions
           product={product}
+          merchant={merchant}
           selectedOptions={hasOptions ? selectedOptions : undefined}
-          onSelectOption={
-            hasOptions
-              ? (name, value) => {
-                  setSelectedThumb('');
-                  setSelectedOptions((prev) => ({ ...prev, [name]: value }));
-                }
-              : undefined
-          }
+          onSelectOption={hasOptions ? handleSelectOption : undefined}
+          onSelectVariant={handleSelectVariant}
+          invalidVariantId={invalidVariantId}
         />
         {children}
       </div>
@@ -783,16 +911,6 @@ export function ProductDetailView({
 }
 
 const PAGE_SIZE = 12;
-
-type PaginatedProductsResponse = {
-  items?: Product[];
-  products?: Product[];
-  data?: Product[];
-  nextCursor?: string | null;
-  next_cursor?: string | null;
-  hasMore?: boolean;
-  total?: number;
-};
 
 type PriceBucket = { id: string; label: string; minMinor?: number; maxMinor?: number };
 
@@ -807,6 +925,7 @@ export function Catalog({
   initialCategory = '',
   initialSort = 'featured',
   initialQuery = '',
+  serverPageSize,
   filterNote,
 }: {
   products: Product[];
@@ -819,30 +938,21 @@ export function Catalog({
   initialCategory?: string;
   initialSort?: string;
   initialQuery?: string;
+  serverPageSize?: number;
   filterNote?: { title: string; text: string };
 }) {
   const effectiveStoreId = storeId || products[0]?.storeId || '';
   const effectiveCurrency = currency || products[0]?.currency || 'USD';
+  const canUseServer = Boolean(!demo && backendUrl && effectiveStoreId);
 
   const [category, setCategory] = useState(initialCategory);
   const [sort, setSort] = useState(initialSort);
   const [search, setSearch] = useState(initialQuery);
-  const [priceBucketId, setPriceBucketId] = useState('');
+  const [activeBucket, setActiveBucket] = useState<PriceBucket | null>(null);
+  const priceBucketId = activeBucket?.id || '';
   const [inStockOnly, setInStockOnly] = useState(false);
   const [onSaleOnly, setOnSaleOnly] = useState(false);
   const [selectedOpts, setSelectedOpts] = useState<Record<string, string[]>>({});
-
-  // Server pagination state when !demo && backendUrl
-  const canUseServer = Boolean(!demo && backendUrl && effectiveStoreId);
-  const [serverItems, setServerItems] = useState<Product[] | null>(null);
-  const [serverCursor, setServerCursor] = useState<string | null>(null);
-  const [serverHasMore, setServerHasMore] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-
-  // Demo slice cursor
-  const [demoLimit, setDemoLimit] = useState(PAGE_SIZE);
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setCategory(initialCategory);
@@ -851,25 +961,116 @@ export function Catalog({
     setSort(initialSort);
   }, [initialSort]);
 
-  // Dynamic price buckets derived from catalog in merchant.currency
-  const priceBuckets = useMemo<PriceBucket[]>(() => {
+  // Dynamic price buckets derived from catalog in merchant.currency (or server facets)
+  const computeBuckets = useCallback(
+    (min: number, max: number): PriceBucket[] => {
+      if (max <= min) return [];
+      const t1 = Math.round(min + (max - min) / 3);
+      const t2 = Math.round(min + ((max - min) * 2) / 3);
+      if (t1 === min || t2 === t1) return [];
+      return [
+        { id: 'low', label: `Under ${formatMinorAmount(t1, effectiveCurrency)}`, maxMinor: t1 - 1 },
+        { id: 'mid', label: `${formatMinorAmount(t1, effectiveCurrency)} – ${formatMinorAmount(t2, effectiveCurrency)}`, minMinor: t1, maxMinor: t2 },
+        { id: 'high', label: `Over ${formatMinorAmount(t2, effectiveCurrency)}`, minMinor: t2 + 1 },
+      ];
+    },
+    [effectiveCurrency],
+  );
+
+  const demoPriceBuckets = useMemo<PriceBucket[]>(() => {
     if (!products.length) return [];
     const prices = products.map((p) => p.priceMinor).sort((a, b) => a - b);
-    const min = prices[0];
-    const max = prices[prices.length - 1];
-    if (max <= min) return [];
-    const t1 = Math.round(min + (max - min) / 3);
-    const t2 = Math.round(min + ((max - min) * 2) / 3);
-    if (t1 === min || t2 === t1) return [];
-    return [
-      { id: 'low', label: `Under ${formatMinorAmount(t1, effectiveCurrency)}`, maxMinor: t1 - 1 },
-      { id: 'mid', label: `${formatMinorAmount(t1, effectiveCurrency)} – ${formatMinorAmount(t2, effectiveCurrency)}`, minMinor: t1, maxMinor: t2 },
-      { id: 'high', label: `Over ${formatMinorAmount(t2, effectiveCurrency)}`, minMinor: t2 + 1 },
-    ];
-  }, [products, effectiveCurrency]);
+    return computeBuckets(prices[0], prices[prices.length - 1]);
+  }, [products, computeBuckets]);
 
-  // Dynamic facets from options & filterable attributes
+  // Sync URL with filters & sort
+  const syncUrl = useCallback(
+    (nextCategory: string, nextSort: string, nextSearch: string) => {
+      if (typeof window === 'undefined') return;
+      const params = new URLSearchParams();
+      if (nextCategory) params.set('category', nextCategory);
+      if (nextSort && nextSort !== 'featured') params.set('sort', nextSort);
+      if (nextSearch.trim()) params.set('q', nextSearch.trim());
+      window.history.replaceState(null, '', `${href(basePath, '/shop')}${params.size ? `?${params}` : ''}`);
+    },
+    [basePath],
+  );
+
+  // Client-side filtered list (used ONLY in demo mode)
+  const filteredDemo = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    const items = products.filter((product) => {
+      const collection = collections.find((item) => item.id === product.collectionId);
+      const matchesCategory = !category || collection?.slug === category;
+      const matchesQuery = !query || `${product.name} ${product.description} ${collection?.name || ''}`.toLowerCase().includes(query);
+      const matchesMin = activeBucket?.minMinor === undefined || product.priceMinor >= activeBucket.minMinor;
+      const matchesMax = activeBucket?.maxMinor === undefined || product.priceMinor <= activeBucket.maxMinor;
+      const matchesStock = !inStockOnly || (product.available && (!product.variants?.length || product.variants.some(isVariantLocallyAvailable)));
+      const matchesSale =
+        !onSaleOnly ||
+        Boolean(product.presentation?.compareAtPriceMinor && product.presentation.compareAtPriceMinor > product.priceMinor) ||
+        Boolean(product.variants?.some((v) => v.compareAtPriceMinor && v.compareAtPriceMinor > v.sellingPriceMinor));
+      const matchesOpts = Object.entries(selectedOpts).every(([key, vals]) => {
+        if (!vals.length) return true;
+        if (key.startsWith('attr:')) {
+          const attrKey = key.slice(5);
+          return product.details?.attributes?.some((a) => a.key === attrKey && vals.includes(a.value)) ?? false;
+        }
+        return product.options?.some((o) => o.name === key && o.values.some((v) => vals.includes(v.value))) ?? false;
+      });
+      return matchesCategory && matchesQuery && matchesMin && matchesMax && matchesStock && matchesSale && matchesOpts;
+    });
+    return sortCatalogItemsStable(items, sort);
+  }, [products, collections, category, search, activeBucket, inStockOnly, onSaleOnly, selectedOpts, sort]);
+
+  const queryState = useMemo(
+    () => ({
+      storeId: effectiveStoreId,
+      category,
+      sort,
+      search,
+      priceMin: activeBucket?.minMinor,
+      priceMax: activeBucket?.maxMinor,
+      inStockOnly,
+      onSaleOnly,
+      selectedOpts,
+    }),
+    [effectiveStoreId, category, sort, search, activeBucket?.minMinor, activeBucket?.maxMinor, inStockOnly, onSaleOnly, selectedOpts],
+  );
+
+  const loader = useCatalogLoader({
+    queryState,
+    demo: !canUseServer,
+    backendUrl,
+    demoFilteredItems: filteredDemo,
+    demoPageSize: PAGE_SIZE,
+    serverPageSize,
+  });
+
+  const priceBuckets = useMemo<PriceBucket[]>(() => {
+    const serverRange = loader.facets?.priceRange;
+    if (loader.isApiMode && serverRange && typeof serverRange.minMinor === 'number' && typeof serverRange.maxMinor === 'number') {
+      return computeBuckets(serverRange.minMinor, serverRange.maxMinor);
+    }
+    return demoPriceBuckets;
+  }, [loader.isApiMode, loader.facets?.priceRange, computeBuckets, demoPriceBuckets]);
+
+  // Dynamic facets from server response in API mode, or snapshot products in demo mode
   const dynamicFacets = useMemo(() => {
+    if (loader.isApiMode && loader.facets) {
+      const serverOptions = (loader.facets.options || []).slice(0, 3).map((opt) => ({
+        key: opt.key,
+        label: opt.label || opt.key,
+        values: (opt.values || []).slice(0, 6).map((v) => (typeof v === 'string' ? v : v.value)),
+      }));
+      const serverAttrs = (loader.facets.attributes || []).slice(0, 3).map((attr) => ({
+        key: `attr:${attr.key}`,
+        label: attr.label || attr.key,
+        values: (attr.values || []).slice(0, 6).map((v) => (typeof v === 'string' ? v : v.value)),
+      }));
+      return [...serverOptions, ...serverAttrs].filter((f) => f.values.length > 0);
+    }
+
     const optMap = new Map<string, Set<string>>();
     const attrMap = new Map<string, { label: string; values: Set<string> }>();
 
@@ -894,150 +1095,11 @@ export function Catalog({
       .map(([key, data]) => ({ key: `attr:${key}`, label: data.label, values: Array.from(data.values).slice(0, 6) }));
 
     return [...optionFacets, ...attrFacets];
-  }, [products]);
+  }, [loader.isApiMode, loader.facets, products]);
 
-  const activeBucket = priceBuckets.find((b) => b.id === priceBucketId);
-
-  const buildQueryParams = useCallback(
-    (cursor?: string | null) => {
-      const params = new URLSearchParams();
-      if (cursor) params.set('cursor', cursor);
-      if (search.trim()) params.set('q', search.trim());
-      if (category) params.set('category', category);
-      if (sort && sort !== 'featured') params.set('sort', sort);
-      if (activeBucket?.minMinor !== undefined) params.set('price_min', String(activeBucket.minMinor));
-      if (activeBucket?.maxMinor !== undefined) params.set('price_max', String(activeBucket.maxMinor));
-      if (inStockOnly) params.set('in_stock', 'true');
-      if (onSaleOnly) params.set('on_sale', 'true');
-      for (const [k, vals] of Object.entries(selectedOpts)) {
-        if (vals.length) params.set(`opt[${k}]`, vals.join(','));
-      }
-      return params;
-    },
-    [search, category, sort, activeBucket, inStockOnly, onSaleOnly, selectedOpts],
-  );
-
-  // Sync URL with filters & sort
-  const syncUrl = useCallback(
-    (nextCategory: string, nextSort: string, nextSearch: string) => {
-      const params = new URLSearchParams();
-      if (nextCategory) params.set('category', nextCategory);
-      if (nextSort && nextSort !== 'featured') params.set('sort', nextSort);
-      if (nextSearch.trim()) params.set('q', nextSearch.trim());
-      window.history.replaceState(null, '', `${href(basePath, '/shop')}${params.size ? `?${params}` : ''}`);
-    },
-    [basePath],
-  );
-
-  // Reset demo limit when filters change
-  useEffect(() => {
-    setDemoLimit(PAGE_SIZE);
-  }, [category, sort, search, priceBucketId, inStockOnly, onSaleOnly, selectedOpts]);
-
-  // Fetch initial page from server when !demo && backendUrl
-  useEffect(() => {
-    if (!canUseServer) {
-      setServerItems(null);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    const params = buildQueryParams(null);
-    fetch(`${backendUrl}/api/v1/public/storefronts/${encodeURIComponent(effectiveStoreId)}/products?${params}`)
-      .then((res) => (res.ok ? (res.json() as Promise<PaginatedProductsResponse>) : Promise.reject(new Error('Failed'))))
-      .then((payload) => {
-        if (cancelled) return;
-        const items = payload.items ?? payload.products ?? payload.data ?? [];
-        const next = payload.nextCursor ?? payload.next_cursor ?? null;
-        setServerItems(items);
-        setServerCursor(next);
-        setServerHasMore(Boolean(payload.hasMore ?? next));
-      })
-      .catch(() => {
-        if (!cancelled) setServerItems(null);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [canUseServer, backendUrl, effectiveStoreId, buildQueryParams]);
-
-  // Client-side filtered list (used in demo mode or as fallback if server fetch fails)
-  const filteredDemo = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const items = products.filter((product) => {
-      const collection = collections.find((item) => item.id === product.collectionId);
-      const matchesCategory = !category || collection?.slug === category;
-      const matchesQuery = !query || `${product.name} ${product.description} ${collection?.name || ''}`.toLowerCase().includes(query);
-      const matchesMin = activeBucket?.minMinor === undefined || product.priceMinor >= activeBucket.minMinor;
-      const matchesMax = activeBucket?.maxMinor === undefined || product.priceMinor <= activeBucket.maxMinor;
-      const matchesStock = !inStockOnly || (product.available && (!product.variants?.length || product.variants.some((v) => v.stockQuantity > 0)));
-      const matchesSale =
-        !onSaleOnly ||
-        Boolean(product.presentation?.compareAtPriceMinor && product.presentation.compareAtPriceMinor > product.priceMinor) ||
-        Boolean(product.variants?.some((v) => v.compareAtPriceMinor && v.compareAtPriceMinor > v.sellingPriceMinor));
-      const matchesOpts = Object.entries(selectedOpts).every(([key, vals]) => {
-        if (!vals.length) return true;
-        if (key.startsWith('attr:')) {
-          const attrKey = key.slice(5);
-          return product.details?.attributes?.some((a) => a.key === attrKey && vals.includes(a.value)) ?? false;
-        }
-        return product.options?.some((o) => o.name === key && o.values.some((v) => vals.includes(v.value))) ?? false;
-      });
-      return matchesCategory && matchesQuery && matchesMin && matchesMax && matchesStock && matchesSale && matchesOpts;
-    });
-    return items.sort((a, b) =>
-      sort === 'price-asc'
-        ? a.priceMinor - b.priceMinor
-        : sort === 'price-desc'
-          ? b.priceMinor - a.priceMinor
-          : sort === 'rating'
-            ? (b.presentation?.rating || 0) - (a.presentation?.rating || 0)
-            : sort === 'newest'
-              ? Number(Boolean(b.presentation?.newArrival)) - Number(Boolean(a.presentation?.newArrival))
-              : Number(Boolean(b.featured)) - Number(Boolean(a.featured)),
-    );
-  }, [products, collections, category, search, activeBucket, inStockOnly, onSaleOnly, selectedOpts, sort]);
-
-  const visible = serverItems !== null ? serverItems : filteredDemo.slice(0, demoLimit);
-  const hasMore = serverItems !== null ? serverHasMore : demoLimit < filteredDemo.length;
-  const totalCount = serverItems !== null ? serverItems.length : filteredDemo.length;
-
-  const loadMore = useCallback(() => {
-    if (loadingMore || !hasMore) return;
-    if (serverItems !== null && canUseServer && serverCursor) {
-      setLoadingMore(true);
-      const params = buildQueryParams(serverCursor);
-      fetch(`${backendUrl}/api/v1/public/storefronts/${encodeURIComponent(effectiveStoreId)}/products?${params}`)
-        .then((res) => (res.ok ? (res.json() as Promise<PaginatedProductsResponse>) : Promise.reject(new Error('Failed'))))
-        .then((payload) => {
-          const items = payload.items ?? payload.products ?? payload.data ?? [];
-          const next = payload.nextCursor ?? payload.next_cursor ?? null;
-          setServerItems((prev) => [...(prev || []), ...items]);
-          setServerCursor(next);
-          setServerHasMore(Boolean(payload.hasMore ?? next));
-        })
-        .catch(() => setServerHasMore(false))
-        .finally(() => setLoadingMore(false));
-    } else {
-      setDemoLimit((prev) => prev + PAGE_SIZE);
-    }
-  }, [loadingMore, hasMore, serverItems, canUseServer, serverCursor, buildQueryParams, backendUrl, effectiveStoreId]);
-
-  useEffect(() => {
-    const el = sentinelRef.current;
-    if (!el || !hasMore || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) loadMore();
-      },
-      { rootMargin: '200px' },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [hasMore, loadMore]);
+  const visible = loader.items;
+  const hasMore = loader.hasMore;
+  const totalCount = loader.isApiMode ? visible.length : filteredDemo.length;
 
   function toggleFacetValue(facetKey: string, val: string) {
     setSelectedOpts((prev) => {
@@ -1050,7 +1112,7 @@ export function Catalog({
   function clearAllFilters() {
     setCategory('');
     setSearch('');
-    setPriceBucketId('');
+    setActiveBucket(null);
     setInStockOnly(false);
     setOnSaleOnly(false);
     setSelectedOpts({});
@@ -1100,11 +1162,12 @@ export function Catalog({
         <div>
           <span>
             Showing <strong>{visible.length}</strong>
-            {serverItems === null && totalCount > visible.length ? ` of ${totalCount}` : ''} items
+            {!loader.isApiMode && totalCount > visible.length ? ` of ${totalCount}` : ''} items
           </span>
           <label>
             Sort by{' '}
             <select
+              aria-label="Sort products"
               value={sort}
               onChange={(event) => {
                 setSort(event.target.value);
@@ -1115,7 +1178,7 @@ export function Catalog({
               <option value="newest">Sort: Newest Arrivals</option>
               <option value="price-asc">Sort: Price Low to High</option>
               <option value="price-desc">Sort: Price High to Low</option>
-              <option value="rating">Sort: Highest Rated</option>
+              {!loader.isApiMode && <option value="rating">Sort: Highest Rated</option>}
             </select>
           </label>
         </div>
@@ -1126,7 +1189,7 @@ export function Catalog({
             <fieldset>
               <legend>Price Range</legend>
               <label>
-                <input type="radio" name="price" checked={priceBucketId === ''} onChange={() => setPriceBucketId('')} />
+                <input type="radio" name="price" checked={priceBucketId === ''} onChange={() => setActiveBucket(null)} />
                 All Prices
               </label>
               {priceBuckets.map((bucket) => (
@@ -1135,7 +1198,7 @@ export function Catalog({
                     type="radio"
                     name="price"
                     checked={priceBucketId === bucket.id}
-                    onChange={() => setPriceBucketId(bucket.id)}
+                    onChange={() => setActiveBucket(bucket)}
                   />
                   {bucket.label}
                 </label>
@@ -1176,30 +1239,64 @@ export function Catalog({
           )}
         </aside>
         <div>
-          {loading ? (
+          <p
+            role="status"
+            aria-live="polite"
+            style={{
+              position: 'absolute',
+              width: 1,
+              height: 1,
+              padding: 0,
+              margin: -1,
+              overflow: 'hidden',
+              clip: 'rect(0,0,0,0)',
+              whiteSpace: 'nowrap',
+              border: 0,
+            }}
+          >
+            {loader.announcement}
+          </p>
+          {loader.loading ? (
             <div className="mc-no-results">
               <p>Loading products...</p>
             </div>
           ) : visible.length ? (
             <>
-              <div className="mc-product-grid mc-catalog-grid">
+              <div className="mc-product-grid mc-catalog-grid" data-testid="catalog-products">
                 {visible.map((product) => (
                   <ProductCard
                     key={product.id}
                     product={product}
                     collection={collections.find((item) => item.id === product.collectionId)}
                     basePath={basePath}
+                    onNavigate={loader.recordProductNavigation}
                   />
                 ))}
               </div>
-              {hasMore && (
-                <div className="mc-load-more" ref={sentinelRef}>
-                  <button type="button" className="mc-button mc-button-dark" onClick={loadMore} disabled={loadingMore}>
-                    {loadingMore ? 'Loading...' : 'Load more'}
+              {loader.error && (
+                <div className="mc-load-more" role="alert">
+                  <p>{loader.error}</p>
+                  <button type="button" className="mc-button mc-button-dark" onClick={loader.retry}>
+                    Retry
+                  </button>
+                </div>
+              )}
+              {hasMore && !loader.error && (
+                <div className="mc-load-more" ref={loader.sentinelRef}>
+                  <button type="button" className="mc-button mc-button-dark" onClick={loader.loadMore} disabled={loader.loadingMore}>
+                    {loader.loadingMore ? 'Loading...' : 'Load more'}
                   </button>
                 </div>
               )}
             </>
+          ) : loader.error ? (
+            <div className="mc-no-results" role="alert">
+              <h2>Unable to load products.</h2>
+              <p>{loader.error}</p>
+              <button type="button" className="mc-button mc-button-dark" onClick={loader.retry}>
+                Retry
+              </button>
+            </div>
           ) : (
             <div className="mc-no-results">
               <h2>No products match those filters.</h2>

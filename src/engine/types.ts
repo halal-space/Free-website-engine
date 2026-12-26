@@ -125,9 +125,14 @@ export interface ProductVariant {
   id: string;
   sku?: string;
   sellingPriceMinor: number;
+  effectivePriceMinor?: number;
   compareAtPriceMinor?: number;
   discountPercentage?: number;
-  stockQuantity: number;
+  stockQuantity?: number;
+  availability?: "in_stock"|"sold_out"|"available_to_order";
+  canBackorder?: boolean;
+  estimatedDeliveryDays?: {min:number;max:number};
+  /** Legacy demo only; public API never sends internal threshold. */
   lowStockThreshold?: number;
   imageUrl?: string;
   optionValues: Record<string, string>;
@@ -176,6 +181,7 @@ export interface Product {
   variantLabel?: string;
   defaultVariantId?: string | null;
   available: boolean;
+  availability?: "in_stock"|"sold_out"|"available_to_order";
   featured?: boolean;
   options?: ProductOption[];
   variants?: ProductVariant[];
@@ -241,7 +247,16 @@ export interface StorefrontSnapshot {
       gateway?: boolean;
       pod?: boolean;
       whatsapp?: boolean;
+      bank_transfer?:boolean;
     };
+    allowPickup?: boolean;
+    deliveryMode?: 'free' | 'flat' | 'zones' | 'custom';
+    deliveryZones?: { id: string; area: string; feeMinor: number }[];
+    flatFeeMinor?: number | null;
+    fallbackFeeMinor?: number | null;
+    freeShippingThresholdMinor?: number | null;
+    taxMode?: 'disabled' | 'exclusive' | 'inclusive';
+    taxRateBps?: number;
   };
 }
 

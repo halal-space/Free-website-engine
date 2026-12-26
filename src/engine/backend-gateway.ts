@@ -43,4 +43,28 @@ export class NestBackendStorefrontGateway implements BackendStorefrontGateway {
     }
     return res.json();
   }
+
+  async getPublicProduct(
+    storeId: string,
+    slugOrId: string,
+    signal: AbortSignal,
+    previewToken?: string,
+  ): Promise<unknown> {
+    const url = new URL(
+      `/api/v1/public/storefronts/${encodeURIComponent(storeId)}/products/${encodeURIComponent(slugOrId)}`,
+      this.baseUrl,
+    );
+    if (previewToken) {
+      url.searchParams.set('previewToken', previewToken);
+    }
+    const res = await fetch(url.toString(), {
+      signal,
+      cache: 'no-store',
+    });
+    if (res.status === 404 || res.status === 400 || res.status === 409) return null;
+    if (!res.ok) {
+      throw new Error(`Storefront product fetch failed (${res.status})`);
+    }
+    return res.json();
+  }
 }

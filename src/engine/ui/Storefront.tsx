@@ -57,6 +57,8 @@ export function Storefront({
 
   return (
     <div
+      data-storefront-theme={plan.themeId}
+      data-storefront-id={merchant.id}
       className={hasBottomNav ? 'sf-has-bottom-nav' : undefined}
       style={sharedStyle(config.tokens)}
     >

@@ -1,0 +1,382 @@
+{
+  "notes": "Synthetic contract examples for RS-01. All numbers labeled Minor are integer minor units. Each array row is an independent test. Seller quotes and confirmations are separate explicit actions.",
+  "taxTests": [
+    {
+      "subtotalMinor": 10000,
+      "discountMinor": 1000,
+      "shippingMinor": 800,
+      "taxMode": "exclusive",
+      "taxRateBps": 500,
+      "taxMinor": 450,
+      "totalMinor": 10250
+    },
+    {
+      "subtotalMinor": 10000,
+      "discountMinor": 1000,
+      "shippingMinor": 800,
+      "taxMode": "disabled",
+      "taxRateBps": 0,
+      "taxMinor": 0,
+      "totalMinor": 9800
+    },
+    {
+      "subtotalMinor": 10000,
+      "discountMinor": 1000,
+      "shippingMinor": 0,
+      "taxMode": "exclusive",
+      "taxRateBps": 500,
+      "taxMinor": 450,
+      "totalMinor": 9450
+    },
+    {
+      "subtotalMinor": 10000,
+      "discountMinor": 1000,
+      "shippingMinor": 0,
+      "taxMode": "disabled",
+      "taxRateBps": 0,
+      "taxMinor": 0,
+      "totalMinor": 9000
+    },
+    {
+      "subtotalMinor": 10000,
+      "discountMinor": 0,
+      "shippingMinor": 0,
+      "taxMode": "inclusive",
+      "taxRateBps": 500,
+      "taxMinor": 476,
+      "totalMinor": 10000
+    },
+    {
+      "subtotalMinor": 10000,
+      "discountMinor": 1000,
+      "shippingMinor": 800,
+      "taxMode": "inclusive",
+      "taxRateBps": 500,
+      "taxMinor": 429,
+      "totalMinor": 9800
+    },
+    {
+      "subtotalMinor": 10000,
+      "discountMinor": 1000,
+      "shippingMinor": 1000,
+      "taxMode": "exclusive",
+      "taxRateBps": 500,
+      "taxMinor": 450,
+      "totalMinor": 10450
+    },
+    {
+      "subtotalMinor": 10,
+      "discountMinor": 0,
+      "shippingMinor": 0,
+      "taxMode": "exclusive",
+      "taxRateBps": 500,
+      "taxMinor": 1,
+      "totalMinor": 11
+    },
+    {
+      "subtotalMinor": 21,
+      "discountMinor": 0,
+      "shippingMinor": 0,
+      "taxMode": "inclusive",
+      "taxRateBps": 500,
+      "taxMinor": 1,
+      "totalMinor": 21
+    }
+  ],
+  "deliverySettings": {
+    "deliveryMode": "zones",
+    "allowPickup": true,
+    "deliveryZones": [
+      {
+        "id": "z1",
+        "area": "Ikeja",
+        "feeMinor": 2000
+      },
+      {
+        "id": "z2",
+        "area": "Ikeja GRA",
+        "feeMinor": 3000
+      }
+    ],
+    "freeShippingThresholdMinor": 20000
+  },
+  "deliveryTests": [
+    {
+      "id": "known",
+      "choice": "delivery",
+      "area": "Ikeja",
+      "subtotalMinor": 10000,
+      "fallbackFeeMinor": null,
+      "status": "ready",
+      "shippingMinor": 2000,
+      "reason": "zone"
+    },
+    {
+      "id": "fallback",
+      "choice": "delivery",
+      "area": "Lekki",
+      "subtotalMinor": 10000,
+      "fallbackFeeMinor": 800,
+      "status": "ready",
+      "shippingMinor": 800,
+      "reason": "fallback"
+    },
+    {
+      "id": "explicit-zero",
+      "choice": "delivery",
+      "area": "Lekki",
+      "subtotalMinor": 10000,
+      "fallbackFeeMinor": 0,
+      "status": "ready",
+      "shippingMinor": 0,
+      "reason": "fallback"
+    },
+    {
+      "id": "missing",
+      "choice": "delivery",
+      "area": "Lekki",
+      "subtotalMinor": 10000,
+      "fallbackFeeMinor": null,
+      "status": "requires_review",
+      "shippingMinor": null,
+      "reason": "unknown_zone"
+    },
+    {
+      "id": "threshold-missing",
+      "choice": "delivery",
+      "area": "Lekki",
+      "subtotalMinor": 20000,
+      "fallbackFeeMinor": null,
+      "status": "requires_review",
+      "shippingMinor": null,
+      "reason": "unknown_zone"
+    },
+    {
+      "id": "below",
+      "choice": "delivery",
+      "area": "Ikeja",
+      "subtotalMinor": 19999,
+      "fallbackFeeMinor": null,
+      "status": "ready",
+      "shippingMinor": 2000,
+      "reason": "zone"
+    },
+    {
+      "id": "exact",
+      "choice": "delivery",
+      "area": "Ikeja",
+      "subtotalMinor": 20000,
+      "fallbackFeeMinor": null,
+      "status": "ready",
+      "shippingMinor": 0,
+      "reason": "threshold"
+    },
+    {
+      "id": "pickup",
+      "choice": "pickup",
+      "area": null,
+      "subtotalMinor": 10000,
+      "fallbackFeeMinor": null,
+      "status": "ready",
+      "shippingMinor": 0,
+      "reason": "pickup"
+    },
+    {
+      "id": "incomplete",
+      "choice": "delivery",
+      "area": null,
+      "subtotalMinor": 10000,
+      "fallbackFeeMinor": 800,
+      "status": "needs_location",
+      "shippingMinor": null,
+      "reason": "location_required"
+    }
+  ],
+  "web": {
+    "settings": {
+      "taxMode": "exclusive",
+      "taxRateBps": 500,
+      "deliveryMode": "zones",
+      "fallbackFeeMinor": 800
+    },
+    "quoteRequest": {
+      "items": [
+        {
+          "productId": "1779f0c2-4fbb-4717-a23d-85e728623978",
+          "variantId": "4481bce7-9dd8-4f83-83fd-b0af0c8188ae",
+          "quantity": 1
+        }
+      ],
+      "promoCode": "SAVE",
+      "shippingMethod": "delivery",
+      "deliveryArea": "Lekki",
+      "address": "1 Example Street, Lekki"
+    },
+    "quoteResponse": {
+      "status": "ready",
+      "currency": "USD",
+      "lineItems": [
+        {
+          "productId": "1779f0c2-4fbb-4717-a23d-85e728623978",
+          "variantId": "4481bce7-9dd8-4f83-83fd-b0af0c8188ae",
+          "quantity": 1,
+          "unitPrice": 10000,
+          "lineTotalMinor": 10000
+        }
+      ],
+      "subtotalMinor": 10000,
+      "discountMinor": 1000,
+      "shippingMinor": 800,
+      "taxMode": "exclusive",
+      "taxRateBps": 500,
+      "taxMinor": 450,
+      "totalMinor": 10250,
+      "deliveryReason": "fallback",
+      "promoApplied": {
+        "code": "SAVE",
+        "discountMinor": 1000
+      }
+    },
+    "checkoutRequest": {
+      "items": [
+        {
+          "productId": "1779f0c2-4fbb-4717-a23d-85e728623978",
+          "variantId": "4481bce7-9dd8-4f83-83fd-b0af0c8188ae",
+          "quantity": 1
+        }
+      ],
+      "promoCode": "SAVE",
+      "shippingMethod": "delivery",
+      "deliveryArea": "Lekki",
+      "address": "1 Example Street, Lekki",
+      "customerName": "Test Buyer",
+      "customerPhone": "+12025550115",
+      "paymentMethod": "pod",
+      "idempotencyKey": "RS01-sample-purchase-01",
+      "acceptedQuote": {
+        "status": "ready",
+        "currency": "USD",
+        "lineItems": [
+          {
+            "productId": "1779f0c2-4fbb-4717-a23d-85e728623978",
+            "variantId": "4481bce7-9dd8-4f83-83fd-b0af0c8188ae",
+            "quantity": 1,
+            "unitPrice": 10000,
+            "lineTotalMinor": 10000
+          }
+        ],
+        "subtotalMinor": 10000,
+        "discountMinor": 1000,
+        "shippingMinor": 800,
+        "taxMode": "exclusive",
+        "taxRateBps": 500,
+        "taxMinor": 450,
+        "totalMinor": 10250,
+        "deliveryReason": "fallback",
+        "promoApplied": {
+          "code": "SAVE",
+          "discountMinor": 1000
+        }
+      }
+    },
+    "assumption": "The sample seller allows pay on delivery. Using this payment method does not imply that the order is paid.",
+    "changedResponse": {
+      "code": "QUOTE_CHANGED",
+      "quote": {
+        "status": "ready",
+        "currency": "USD",
+        "lineItems": [
+          {
+            "productId": "1779f0c2-4fbb-4717-a23d-85e728623978",
+            "variantId": "4481bce7-9dd8-4f83-83fd-b0af0c8188ae",
+            "quantity": 1,
+            "unitPrice": 10000,
+            "lineTotalMinor": 10000
+          }
+        ],
+        "subtotalMinor": 10000,
+        "discountMinor": 1000,
+        "shippingMinor": 1000,
+        "taxMode": "exclusive",
+        "taxRateBps": 500,
+        "taxMinor": 450,
+        "totalMinor": 10450,
+        "deliveryReason": "fallback",
+        "promoApplied": {
+          "code": "SAVE",
+          "discountMinor": 1000
+        }
+      }
+    },
+    "reviewResponseWhenFallbackRemoved": {
+      "status": "requires_review",
+      "currency": "USD",
+      "lineItems": [
+        {
+          "productId": "1779f0c2-4fbb-4717-a23d-85e728623978",
+          "variantId": "4481bce7-9dd8-4f83-83fd-b0af0c8188ae",
+          "quantity": 1,
+          "unitPrice": 10000,
+          "lineTotalMinor": 10000
+        }
+      ],
+      "subtotalMinor": 10000,
+      "discountMinor": 1000,
+      "shippingMinor": null,
+      "taxMode": "exclusive",
+      "taxRateBps": 500,
+      "taxMinor": 450,
+      "totalMinor": null,
+      "deliveryReason": "unknown_zone",
+      "promoApplied": {
+        "code": "SAVE",
+        "discountMinor": 1000
+      }
+    },
+    "reviewSubmissionResult": {
+      "status": "awaiting_seller",
+      "requestId": "example-request-1",
+      "version": 1,
+      "orderCreated": false
+    },
+    "sellerOffer": {
+      "status": "awaiting_buyer",
+      "requestId": "example-request-1",
+      "version": 2,
+      "quote": {
+        "status": "ready",
+        "currency": "USD",
+        "lineItems": [
+          {
+            "productId": "1779f0c2-4fbb-4717-a23d-85e728623978",
+            "variantId": "4481bce7-9dd8-4f83-83fd-b0af0c8188ae",
+            "quantity": 1,
+            "unitPrice": 10000,
+            "lineTotalMinor": 10000
+          }
+        ],
+        "subtotalMinor": 10000,
+        "discountMinor": 1000,
+        "shippingMinor": 1000,
+        "taxMode": "exclusive",
+        "taxRateBps": 500,
+        "taxMinor": 450,
+        "totalMinor": 10450,
+        "deliveryReason": "seller_quote",
+        "promoApplied": {
+          "code": "SAVE",
+          "discountMinor": 1000
+        }
+      }
+    }
+  },
+  "paidOrderEdit": {
+    "originalTotalMinor": 10250,
+    "paidMinor": 10250,
+    "originalDeliveryMinor": 800,
+    "newDeliveryMinor": 1000,
+    "ifDeclinedMinor": 10250,
+    "ifAcceptedMinor": 10450,
+    "remainingAfterAcceptanceMinor": 200
+  }
+}
