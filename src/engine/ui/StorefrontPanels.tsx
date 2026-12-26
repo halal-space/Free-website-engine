@@ -5,12 +5,15 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, Gift, Heart, Minus, Plus, Search, ShieldCheck, ShoppingBag, Trash2, X } from 'lucide-react';
 import type { Collection, Product, StorefrontCopy } from '../types';
 import { formatMinorAmount } from '../money';
+import { getVariantEffectivePriceMinor } from '../product-variants';
 import { searchProducts } from '../search-products';
 import { StoreImage } from './StoreImage';
 import { addCartLine, type CartLine } from './cart-state';
 import { clearFavorites, toggleFavorite } from './favorites-state';
 import { previewCartTotals, resolvePromoCode, type QuoteTotals } from './cart-offers';
+import { deliveryReasonLabel, resolveCartLines, taxLabel } from './checkout-logic';
 import { useCartOffers } from './use-cart-offers';
+import { useResolvedProducts } from './use-resolved-products';
 
 const href = (base: string, path: string) => `${base}${path === '/' ? '' : path}` || '/';
 
@@ -22,7 +25,7 @@ export function resolveLineProductDetails(line: CartLine, product: Product, fall
   const variant = line.variantId
     ? product.variants?.find((v) => v.id === line.variantId)
     : undefined;
-  const unitPriceMinor = variant?.sellingPriceMinor ?? product.priceMinor;
+  const unitPriceMinor = variant ? getVariantEffectivePriceMinor(variant) : product.priceMinor;
   const image = variant?.imageUrl || product.image;
   const currency = product.currency || fallbackCurrency;
   const colorHex = product.presentation?.colors?.find((c) => c.name === line.color)?.hex;
@@ -313,11 +316,17 @@ export function BagLine({
     product,
     currency,
   );
+  const productHref = href(
+    basePath,
+    line.variantId
+      ? `/products/${product.slug}?variant=${encodeURIComponent(line.variantId)}`
+      : `/products/${product.slug}`,
+  );
   return (
     <article className="sf-bag-line">
       <Link
         className="sf-panel-image"
-        href={href(basePath, `/products/${product.slug}`)}
+        href={productHref}
         onClick={onNavigate ? () => closeAfterNavigation(onNavigate) : undefined}
       >
         <StoreImage src={image} alt={product.name} fill sizes="80px" />
@@ -326,7 +335,7 @@ export function BagLine({
         <div className="sf-panel-line-top">
           <h3>
             <Link
-              href={href(basePath, `/products/${product.slug}`)}
+              href={productHref}
               onClick={onNavigate ? () => closeAfterNavigation(onNavigate) : undefined}
             >
               {product.name}
@@ -452,13 +461,21 @@ export function BagTotals({
   subtotalMinor,
   currency,
   quote,
+  quotePending = false,
+  quoteFailed = false,
 }: {
   subtotalMinor: number;
   currency: string;
   promoCode?: string | null;
   quote?: Partial<QuoteTotals> | null;
+  quotePending?: boolean;
+  quoteFailed?: boolean;
 }) {
   const totals = previewCartTotals(subtotalMinor, quote);
+  const shippingReason = deliveryReasonLabel(totals.deliveryReason, totals.deliveryLabel);
+  const taxText = taxLabel(totals.taxMode, totals.taxRateBps);
+  const showPendingTotal = quote ? totals.totalMinor === null : quotePending || quoteFailed;
+  const showPendingShipping = quote ? totals.shippingMinor === null : false;
   return (
     <div className="sf-bag-totals">
       <div>
@@ -467,25 +484,43 @@ export function BagTotals({
       </div>
       {totals.discountMinor > 0 && (
         <div className="sf-discount">
-          <span>Discount</span>
+          <span>
+            Discount{totals.promoApplied?.code ? ` (${totals.promoApplied.code})` : ''}
+          </span>
           <strong>−{formatMinorAmount(totals.discountMinor, currency)}</strong>
         </div>
       )}
       {quote && (
         <div>
-          <span>Shipping</span>
-          <strong>{totals.shippingMinor > 0 ? formatMinorAmount(totals.shippingMinor, currency) : 'Free'}</strong>
+          <span>
+            Shipping{shippingReason ? ` · ${shippingReason}` : ''}
+          </span>
+          <strong>
+            {showPendingShipping
+              ? 'Pending quote'
+              : totals.shippingMinor !== null && totals.shippingMinor > 0
+                ? formatMinorAmount(totals.shippingMinor, currency)
+                : 'Free'}
+          </strong>
         </div>
       )}
-      {totals.taxMinor > 0 && (
+      {quote && (totals.taxMode === 'inclusive' || totals.taxMode === 'exclusive' || (totals.taxMinor !== null && totals.taxMinor > 0)) && (
         <div>
-          <span>Tax</span>
-          <strong>{formatMinorAmount(totals.taxMinor, currency)}</strong>
+          <span>{taxText || 'Tax'}</span>
+          <strong>
+            {totals.taxMinor === null ? 'Pending' : formatMinorAmount(totals.taxMinor, currency)}
+          </strong>
         </div>
       )}
       <div className="sf-total">
-        <span>{quote ? 'Total' : 'Subtotal'}</span>
-        <strong>{formatMinorAmount(totals.totalMinor, currency)}</strong>
+        <span>{quote || quotePending || quoteFailed ? 'Total' : 'Subtotal'}</span>
+        <strong>
+          {showPendingTotal
+            ? quoteFailed
+              ? 'Unavailable'
+              : 'Pending quote'
+            : formatMinorAmount(totals.totalMinor ?? totals.subtotalMinor, currency)}
+        </strong>
       </div>
     </div>
   );
@@ -500,6 +535,7 @@ export function BagDrawer({
   currency,
   copy,
   demo = false,
+  backendUrl = '',
   onClose,
 }: {
   storeId: string;
@@ -510,18 +546,25 @@ export function BagDrawer({
   currency: string;
   copy?: StorefrontCopy;
   demo?: boolean;
+  backendUrl?: string;
   onClose: () => void;
 }) {
   const [offers] = useCartOffers(storeId);
-  const items = lines
-    .map((line, index) => ({ line, index, product: products.find((product) => product.id === line.productId) }))
-    .filter((item): item is { line: CartLine; index: number; product: Product } => Boolean(item.product));
-  const subtotalMinor = items.reduce(
-    (sum, item) => sum + resolveLineProductDetails(item.line, item.product, currency).unitPriceMinor * item.line.quantity,
+  const resolvedProducts = useResolvedProducts({
+    storeId,
+    snapshotProducts: products,
+    lines,
+    demo,
+    backendUrl,
+  });
+  const resolution = resolveCartLines(lines, resolvedProducts);
+  const items = resolution.resolved;
+  const subtotalMinor = resolution.validItems.reduce(
+    (sum, item) => sum + item.unitPriceMinor * item.line.quantity,
     0,
   );
   const count = items.reduce((sum, item) => sum + item.line.quantity, 0);
-  const hasUnavailable = items.some((item) => !item.product.available);
+  const hasBlockingIssues = resolution.blockingIssues.length > 0;
   const update = (index: number, quantity: number) =>
     setLines(
       quantity <= 0
@@ -545,18 +588,48 @@ export function BagDrawer({
         </header>
         <div className="sf-rich-items">
           {items.length ? (
-            items.map(({ line, index, product }) => (
-              <BagLine
-                key={`${product.id}-${line.variantId || ''}-${line.color || ''}-${line.size || ''}-${index}`}
-                line={line}
-                product={product}
-                basePath={basePath}
-                currency={currency}
-                onNavigate={onClose}
-                onQuantity={(quantity) => update(index, quantity)}
-                onRemove={() => update(index, 0)}
-              />
-            ))
+            items.map(({ line, index, product, issue }) =>
+              product ? (
+                <div key={`${product.id}-${line.variantId || ''}-${line.color || ''}-${line.size || ''}-${index}`}>
+                  <BagLine
+                    line={line}
+                    product={product}
+                    basePath={basePath}
+                    currency={currency}
+                    onNavigate={onClose}
+                    onQuantity={(quantity) => update(index, quantity)}
+                    onRemove={() => update(index, 0)}
+                  />
+                  {issue && (
+                    <div role="alert" className="sf-line-issue">
+                      <span>{issue.message}</span>
+                      {issue.code === 'missing_variant' && (
+                        <Link href={href(basePath, `/products/${product.slug}`)} onClick={() => closeAfterNavigation(onClose)}>
+                          Choose option
+                        </Link>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <article key={`missing-${line.productId}-${index}`} className="sf-bag-line sf-bag-line-blocked">
+                  <div className="sf-panel-line-copy">
+                    <div className="sf-panel-line-top">
+                      <h3>Unavailable item</h3>
+                      <strong>× {line.quantity}</strong>
+                    </div>
+                    <p role="alert" className="sf-error">
+                      {issue?.message || 'This item is no longer available in this store.'}
+                    </p>
+                    <div className="sf-panel-line-actions">
+                      <button type="button" className="sf-mini-remove" onClick={() => update(index, 0)}>
+                        <Trash2 size={14} /> Remove
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ),
+            )
           ) : (
             <div className="sf-rich-empty">
               <span>
@@ -574,9 +647,9 @@ export function BagDrawer({
           <footer className="sf-rich-footer">
             <CartOffersEditor storeId={storeId} />
             <BagTotals subtotalMinor={subtotalMinor} promoCode={offers.promoCode} currency={currency} />
-            {hasUnavailable ? (
+            {hasBlockingIssues ? (
               <p role="alert" className="sf-error">
-                Remove unavailable products before checkout.
+                Resolve unavailable or incomplete items before checkout.
               </p>
             ) : (
               <Link

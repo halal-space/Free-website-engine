@@ -1,4 +1,4 @@
-import type { DesignTokens, StorefrontConfig, StorefrontSnapshot, ThemeId } from './types';
+import type { DesignTokens, Product, StorefrontConfig, StorefrontSnapshot, ThemeId } from './types';
 import { THEME_IDS, THEMES } from './theme-registry';
 
 const STORE_ID = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
@@ -223,5 +223,54 @@ export function assertSnapshot(value: unknown, expectedStoreId: string): asserts
     || (product.details.sections != null && (!Array.isArray(product.details.sections) || product.details.sections.length > 10))
     || (product.details.faqs != null && (!Array.isArray(product.details.faqs) || product.details.faqs.length > 12))))) {
     throw new Error('Invalid product details');
+  }
+}
+
+export function assertPublicProduct(
+  value: unknown,
+  expectedStoreId: string,
+  expectedCurrency?: string,
+): asserts value is Product {
+  if (!record(value)) throw new Error('Invalid public product response');
+  if (
+    value.storeId !== expectedStoreId ||
+    !nonEmpty(value.id) ||
+    !SLUG.test(String(value.slug)) ||
+    !nonEmpty(value.name) ||
+    !CURRENCY.test(String(value.currency)) ||
+    (expectedCurrency && value.currency !== expectedCurrency) ||
+    !safeMediaUrl(value.image) ||
+    !Number.isInteger(value.priceMinor) ||
+    Number(value.priceMinor) < 0 ||
+    !Array.isArray(value.images) ||
+    value.images.some((image: unknown) => !safeMediaUrl(image)) ||
+    (value.videoUrl != null && !safeMediaUrl(value.videoUrl)) ||
+    typeof value.available !== 'boolean' ||
+    !nonEmpty(value.collectionId)
+  ) {
+    throw new Error('Invalid or cross-tenant public product data');
+  }
+  if (value.variants !== undefined) {
+    if (!Array.isArray(value.variants)) throw new Error('Invalid product variants');
+    for (const v of value.variants) {
+      if (
+        !record(v) ||
+        !nonEmpty(v.id) ||
+        !Number.isInteger(v.sellingPriceMinor) ||
+        Number(v.sellingPriceMinor) < 0 ||
+        (v.effectivePriceMinor != null &&
+          (!Number.isInteger(v.effectivePriceMinor) || Number(v.effectivePriceMinor) < 0)) ||
+        (v.stockQuantity!==undefined&&(!Number.isInteger(v.stockQuantity)||Number(v.stockQuantity)<0)) ||
+        (v.availability!==undefined&&!['in_stock','sold_out','available_to_order'].includes(String(v.availability))) ||
+        (v.stockQuantity===undefined&&v.availability===undefined) ||
+        (v.canBackorder!==undefined&&typeof v.canBackorder!=='boolean') ||
+        (v.availability==='available_to_order'&&(!record(v.estimatedDeliveryDays)||v.canBackorder!==true)) ||
+        (v.estimatedDeliveryDays!==undefined&&(!record(v.estimatedDeliveryDays)||!Number.isInteger(v.estimatedDeliveryDays.min)||!Number.isInteger(v.estimatedDeliveryDays.max)||Number(v.estimatedDeliveryDays.min)<1||Number(v.estimatedDeliveryDays.max)<Number(v.estimatedDeliveryDays.min))) ||
+        (v.imageUrl != null && !safeMediaUrl(v.imageUrl)) ||
+        !record(v.optionValues)
+      ) {
+        throw new Error('Invalid product variant data');
+      }
+    }
   }
 }

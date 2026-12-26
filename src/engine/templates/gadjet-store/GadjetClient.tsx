@@ -29,6 +29,20 @@ import {
 } from 'lucide-react';
 import type { Collection, Merchant, Product, ProductVariant, StorefrontCopy } from '../../types';
 import { formatMinorAmount } from '../../money';
+import {
+  buildSellerWhatsAppProductUrl,
+  buildVariantOptionsLabel,
+  findVariantByOptions,
+  formatVariantShortLabel,
+  getAlternativeInStockVariants,
+  getSelectedOptionsForVariant,
+  getVariantEffectivePriceMinor,
+  isProductVariantOrderable,isVariantLocallyAvailable,isVariantOrderable,variantAvailabilityLabel,
+  resolveDefaultVariant as sharedResolveDefaultVariant,
+  resolveRequestedVariant,
+} from '../../product-variants';
+import { sortCatalogItemsStable } from '../../catalog-loader';
+import { useCatalogLoader } from '../../ui/use-catalog-loader';
 import { StoreImage } from '../../ui/StoreImage';
 import { StoreMedia } from '../../ui/shared/StoreMedia';
 import { ThemeToggle } from '../../ui/shared/ThemeToggle';
@@ -110,18 +124,11 @@ function discountPercent(priceMinor: number, compareAtMinor?: number): number | 
 }
 
 function resolveDefaultVariant(product: Product): ProductVariant | undefined {
-  if (!product.variants?.length) return undefined;
-  return (
-    (product.defaultVariantId && product.variants.find((v) => v.id === product.defaultVariantId)) ||
-    product.variants.find((v) => v.stockQuantity > 0) ||
-    product.variants[0]
-  );
+  return sharedResolveDefaultVariant(product);
 }
 
 function formatVariantLabel(variant?: ProductVariant): string | undefined {
-  if (!variant) return undefined;
-  const vals = Object.values(variant.optionValues || {}).filter(Boolean);
-  return vals.length ? vals.join(' · ') : variant.sku;
+  return variant ? formatVariantShortLabel(variant) : undefined;
 }
 
 export function GadjetHeader({
@@ -131,6 +138,8 @@ export function GadjetHeader({
   navigation,
   copy,
   basePath,
+  demo = true,
+  backendUrl = '',
 }: {
   merchant: Merchant;
   collections: Collection[];
@@ -138,6 +147,8 @@ export function GadjetHeader({
   navigation: { label: string; href: string }[];
   copy?: StorefrontCopy;
   basePath: string;
+  demo?: boolean;
+  backendUrl?: string;
 }) {
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -145,10 +156,7 @@ export function GadjetHeader({
   const [lines, setLines] = useStoredCart(merchant.id);
   const favorites = useFavorites(merchant.id);
 
-  const count = lines.reduce(
-    (sum, line) => sum + (products.some((p) => p.id === line.productId) ? line.quantity : 0),
-    0,
-  );
+  const count = lines.reduce((sum, line) => sum + line.quantity, 0);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -431,6 +439,8 @@ export function GadjetHeader({
           basePath={basePath}
           currency={merchant.currency}
           copy={copy}
+          demo={demo}
+          backendUrl={backendUrl}
           onClose={() => setPanel(null)}
         />
       )}
@@ -448,7 +458,7 @@ export function GadjetHeader({
               <p className="sf-drawer-empty">
                 Customer accounts & order history will appear here once connected to the Rooqx backend.
               </p>
-              <Link className="sf-button" href={href(basePath, '/tracking')} onClick={() => setPanel(null)}>
+              <Link className="sf-button" href={href(basePath, '/track-order')} onClick={() => setPanel(null)}>
                 Track an Order <ArrowRight size={16} />
               </Link>
             </div>
@@ -465,25 +475,23 @@ export function GadjetProductCard({
   basePath,
   rank,
   eager = false,
+  onNavigate,
 }: {
   product: Product;
   collection?: Collection;
   basePath: string;
   rank?: number;
   eager?: boolean;
+  onNavigate?: () => void;
 }) {
   const favorites = useFavorites(product.storeId);
   const inWishlist = favorites.includes(product.id);
   const defaultVariant = resolveDefaultVariant(product);
-  const displayPrice = defaultVariant?.sellingPriceMinor ?? product.priceMinor;
+  const displayPrice = defaultVariant ? getVariantEffectivePriceMinor(defaultVariant) : product.priceMinor;
   const compareAt = defaultVariant?.compareAtPriceMinor ?? product.presentation?.compareAtPriceMinor;
   const discount = discountPercent(displayPrice, compareAt);
-  const soldOut = !product.available || (defaultVariant ? defaultVariant.stockQuantity <= 0 : false);
-  const lowStock =
-    !soldOut &&
-    defaultVariant &&
-    defaultVariant.stockQuantity > 0 &&
-    defaultVariant.stockQuantity <= (defaultVariant.lowStockThreshold ?? 5);
+  const soldOut=!product.available||(defaultVariant?!isVariantOrderable(defaultVariant):false);
+  const backorder=defaultVariant?.availability==='available_to_order';
 
   const badge = soldOut
     ? { text: 'Sold out', cls: 'gs-badge-danger' }
@@ -495,7 +503,12 @@ export function GadjetProductCard({
           ? { text: 'Best Seller', cls: 'gs-badge-ink' }
           : null;
 
-  const productUrl = href(basePath, `/products/${product.slug}`);
+  const productUrl = href(
+    basePath,
+    defaultVariant?.id
+      ? `/products/${product.slug}?variant=${encodeURIComponent(defaultVariant.id)}`
+      : `/products/${product.slug}`,
+  );
 
   function quickAdd() {
     if (soldOut) return;
@@ -509,9 +522,9 @@ export function GadjetProductCard({
   }
 
   return (
-    <article className="gs-card">
+    <article className="gs-card" data-product-id={product.id}>
       <div className="gs-card-media">
-        <Link href={productUrl} aria-label={product.name} className="gs-card-media-link">
+        <Link href={productUrl} aria-label={product.name} className="gs-card-media-link" onClick={onNavigate}>
           <StoreImage
             src={defaultVariant?.imageUrl || product.image}
             alt={product.name}
@@ -564,7 +577,7 @@ export function GadjetProductCard({
           )}
         </div>
 
-        <Link href={productUrl} title={product.name} className="gs-link-underline gs-card-title">
+        <Link href={productUrl} title={product.name} className="gs-link-underline gs-card-title" onClick={onNavigate}>
           {product.name}
         </Link>
 
@@ -575,11 +588,7 @@ export function GadjetProductCard({
           {compareAt && compareAt > displayPrice && (
             <span className="gs-card-compare gs-tabular">{formatMinorAmount(compareAt, product.currency)}</span>
           )}
-          {lowStock && defaultVariant && (
-            <span style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 500, color: 'var(--gs-warning)' }}>
-              Only {defaultVariant.stockQuantity} left
-            </span>
-          )}
+          {backorder&&defaultVariant&&<span className="gs-card-sub">{variantAvailabilityLabel(defaultVariant,!soldOut)}</span>}
         </div>
       </div>
     </article>
@@ -640,14 +649,20 @@ export function GadjetHorizontalRail({
 export function GadjetProductGallery({
   product,
   motion,
+  initialVariantId,
 }: {
   product: Product;
   motion?: 'full' | 'subtle' | 'none';
+  initialVariantId?: string;
 }) {
   const mediaImages = useMemo(() => {
-    const all = [product.image, ...(product.images || [])].filter(Boolean);
+    const selection = resolveRequestedVariant(product, initialVariantId);
+    const variantImg = selection.status === 'selected' ? selection.variant.imageUrl : undefined;
+    const all = [variantImg, product.image, ...(product.images || [])].filter(
+      (img): img is string => Boolean(img),
+    );
     return [...new Set(all)];
-  }, [product.image, product.images]);
+  }, [product, initialVariantId]);
 
   const [active, setActive] = useState(0);
   const [zoomed, setZoomed] = useState(false);
@@ -786,24 +801,35 @@ export function GadjetBuyBox({
   merchant,
   collection,
   basePath,
+  initialVariantId,
 }: {
   product: Product;
   merchant: Merchant;
   collection?: Collection;
   basePath: string;
+  initialVariantId?: string;
 }) {
   const router = useRouter();
   const options = product.options || [];
   const variants = product.variants || [];
-  const defaultVariant = resolveDefaultVariant(product);
-
+  const initialSelection = useMemo(
+    () => resolveRequestedVariant(product, initialVariantId),
+    [product, initialVariantId],
+  );
+  const [invalidVariantId, setInvalidVariantId] = useState<string | null>(
+    initialSelection.status === 'invalid' ? initialSelection.requestedVariantId : null,
+  );
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>(() => {
-    const init: Record<string, string> = {};
-    for (const opt of options) {
-      init[opt.name] =
-        defaultVariant?.optionValues?.[opt.name] || opt.values[0]?.value || '';
+    if (initialSelection.status === 'selected') {
+      return getSelectedOptionsForVariant(product, initialSelection.variant, false);
     }
-    return init;
+    if (initialSelection.status === 'invalid') {
+      return {};
+    }
+    if (initialSelection.status === 'unselected') {
+      return getSelectedOptionsForVariant(product, initialSelection.defaultVariant, true);
+    }
+    return {};
   });
   const [qty, setQty] = useState(1);
   const [added, setAdded] = useState(false);
@@ -812,30 +838,68 @@ export function GadjetBuyBox({
   const inWishlist = favorites.includes(product.id);
 
   const activeVariant = useMemo(() => {
+    if (invalidVariantId) return undefined;
     if (!variants.length) return undefined;
-    return (
-      variants.find((v) =>
-        options.every((opt) => !selectedOptions[opt.name] || v.optionValues?.[opt.name] === selectedOptions[opt.name]),
-      ) || defaultVariant
-    );
-  }, [variants, options, selectedOptions, defaultVariant]);
+    if (options.length > 0) return findVariantByOptions(product, selectedOptions);
+    if (initialSelection.status === 'selected') return initialSelection.variant;
+    if (initialSelection.status === 'unselected') return initialSelection.defaultVariant;
+    return undefined;
+  }, [invalidVariantId, variants.length, options.length, product, selectedOptions, initialSelection]);
 
-  const displayPrice = activeVariant?.sellingPriceMinor ?? product.priceMinor;
+  const syncVariantUrl = (variantId?: string | null) => {
+    if (typeof window === 'undefined') return;
+    const target = variantId
+      ? href(basePath, `/products/${product.slug}?variant=${encodeURIComponent(variantId)}`)
+      : href(basePath, `/products/${product.slug}`);
+    window.history.replaceState(null, '', target);
+  };
+
+  const isInvalidSelection = Boolean(invalidVariantId);
+  const displayPrice = activeVariant ? getVariantEffectivePriceMinor(activeVariant) : product.priceMinor;
   const compareAt = activeVariant?.compareAtPriceMinor ?? product.presentation?.compareAtPriceMinor;
   const discount = discountPercent(displayPrice, compareAt);
-  const stockQty = activeVariant ? activeVariant.stockQuantity : product.available ? 99 : 0;
-  const soldOut = !product.available || stockQty <= 0;
-  const lowStock = !soldOut && activeVariant && stockQty <= (activeVariant.lowStockThreshold ?? 5);
+  const inStock =
+    !isInvalidSelection &&
+    (!variants.length || Boolean(activeVariant)) &&
+    isProductVariantOrderable(product, activeVariant);
+  const soldOut=!inStock;
+  const alternativeVariants = useMemo(
+    () => (soldOut ? getAlternativeInStockVariants(product, activeVariant?.id) : []),
+    [soldOut, product, activeVariant?.id],
+  );
 
-  const optionsLabel = useMemo(() => {
-    const parts = Object.entries(selectedOptions)
-      .filter(([, v]) => Boolean(v))
-      .map(([k, v]) => `${k}: ${v}`);
-    return parts.length ? parts.join(' · ') : formatVariantLabel(activeVariant);
-  }, [selectedOptions, activeVariant]);
+  const optionsLabel = useMemo(
+    () => buildVariantOptionsLabel(options, selectedOptions, activeVariant),
+    [options, selectedOptions, activeVariant],
+  );
+
+  const whatsappUrl = useMemo(() => {
+    if (!soldOut || !merchant.phone) return null;
+    return buildSellerWhatsAppProductUrl(merchant, product, {
+      variant: activeVariant,
+      variantLabel: activeVariant ? optionsLabel : undefined,
+      reason: isInvalidSelection ? 'invalid_variant' : 'sold_out',
+    });
+  }, [soldOut, merchant, product, activeVariant, optionsLabel, isInvalidSelection]);
+
+  function handleOptionChange(optName: string, value: string) {
+    setInvalidVariantId(null);
+    const next = { ...selectedOptions, [optName]: value };
+    setSelectedOptions(next);
+    const matched = findVariantByOptions(product, next);
+    if (matched) syncVariantUrl(matched.id);
+  }
+
+  function handleSelectAlternative(variant: ProductVariant) {
+    setInvalidVariantId(null);
+    const nextOptions = getSelectedOptionsForVariant(product, variant, false);
+    setSelectedOptions(nextOptions);
+    syncVariantUrl(variant.id);
+  }
 
   function handleAdd(buyNow = false) {
     if (soldOut) return;
+    if (variants.length > 0 && !activeVariant) return;
     addCartLine(
       product.storeId,
       product.id,
@@ -855,7 +919,7 @@ export function GadjetBuyBox({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+    <div data-testid="product-detail" data-product-id={product.id} data-variant-id={activeVariant?.id || ''} style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <p className="gs-label-caps">{collection?.name || product.productType || merchant.name}</p>
@@ -873,7 +937,7 @@ export function GadjetBuyBox({
 
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 10 }}>
-          <span className="gs-tabular" style={{ fontSize: 30, fontWeight: 600, color: 'var(--gs-ink)' }}>
+          <span data-testid="selected-variant-price" data-price-minor={displayPrice} className="gs-tabular" style={{ fontSize: 30, fontWeight: 600, color: 'var(--gs-ink)' }}>
             {formatMinorAmount(displayPrice, product.currency || merchant.currency)}
           </span>
           {compareAt && compareAt > displayPrice && (
@@ -888,13 +952,14 @@ export function GadjetBuyBox({
       </div>
 
       <p
+        role={isInvalidSelection ? 'alert' : undefined}
         style={{
           display: 'flex',
           alignItems: 'center',
           gap: 8,
           fontSize: 14,
           fontWeight: 500,
-          color: soldOut ? 'var(--gs-danger)' : lowStock ? 'var(--gs-warning)' : 'var(--gs-success)',
+          color: soldOut ? 'var(--gs-danger)' : 'var(--gs-success)',
         }}
       >
         <span
@@ -906,12 +971,28 @@ export function GadjetBuyBox({
             opacity: soldOut ? 0.6 : 1,
           }}
         />
-        {soldOut
-          ? 'Sold out'
-          : lowStock
-            ? `Only ${stockQty} left — order soon`
-            : 'In stock — ready to ship'}
+        {isInvalidSelection
+          ? 'The selected option is no longer available. Please choose an available option below.'
+          : variantAvailabilityLabel(activeVariant,!soldOut)}
       </p>
+
+      {soldOut && alternativeVariants.length > 0 && (
+        <div>
+          <p className="gs-label-caps" style={{ marginBottom: 10 }}>Available options</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {alternativeVariants.map((variant) => (
+              <button
+                key={variant.id}
+                type="button"
+                onClick={() => handleSelectAlternative(variant)}
+                className="gs-option-pill"
+              >
+                {formatVariantShortLabel(variant)} · {formatMinorAmount(getVariantEffectivePriceMinor(variant), product.currency || merchant.currency)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div style={{ height: 1, width: '100%', background: 'var(--gs-line)' }} />
 
@@ -932,7 +1013,7 @@ export function GadjetBuyBox({
                     <button
                       key={val.id}
                       type="button"
-                      onClick={() => setSelectedOptions((prev) => ({ ...prev, [opt.name]: val.value }))}
+                      onClick={() => handleOptionChange(opt.name, val.value)}
                       aria-label={`${opt.name}: ${val.value}`}
                       aria-pressed={selected}
                       title={val.value}
@@ -945,7 +1026,7 @@ export function GadjetBuyBox({
                   <button
                     key={val.id}
                     type="button"
-                    onClick={() => setSelectedOptions((prev) => ({ ...prev, [opt.name]: val.value }))}
+                    onClick={() => handleOptionChange(opt.name, val.value)}
                     aria-pressed={selected}
                     className={`gs-option-pill ${selected ? 'is-selected' : ''}`}
                   >
@@ -991,7 +1072,7 @@ export function GadjetBuyBox({
             className="gs-btn gs-btn-primary gs-btn-lg"
             style={{ flex: 1, minWidth: 150 }}
           >
-            {soldOut ? 'Sold out' : added ? 'Added to cart' : 'Add to cart'}
+            {isInvalidSelection ? 'Choose an option' : soldOut ? 'Sold out' : added ? 'Added to cart' : 'Add to cart'}
           </button>
 
           <button
@@ -1027,6 +1108,18 @@ export function GadjetBuyBox({
             <Zap size={16} />
             Buy now
           </button>
+        )}
+
+        {whatsappUrl && (
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="gs-btn gs-btn-outline gs-btn-lg"
+            style={{ width: '100%', textDecoration: 'none' }}
+          >
+            Contact seller on WhatsApp <ArrowRight size={16} />
+          </a>
         )}
       </div>
 
@@ -1310,39 +1403,53 @@ const PAGE_SIZE = 12;
 export function GadjetCatalog({
   products,
   collections,
+  storeId,
   currency,
   basePath,
+  demo = true,
+  backendUrl = '',
   initialCategory = '',
   initialSort = 'featured',
+  initialQuery = '',
+  serverPageSize,
 }: {
   products: Product[];
   collections: Collection[];
+  storeId?: string;
   currency: string;
   basePath: string;
+  demo?: boolean;
+  backendUrl?: string;
   initialCategory?: string;
   initialSort?: string;
+  initialQuery?: string;
+  serverPageSize?: number;
 }) {
+  const effectiveStoreId = storeId || products[0]?.storeId || '';
+  const canUseServer = Boolean(!demo && backendUrl && effectiveStoreId);
+
   const [category, setCategory] = useState(initialCategory);
   const [sort, setSort] = useState(initialSort);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [inStockOnly, setInStockOnly] = useState(false);
   const [onSaleOnly, setOnSaleOnly] = useState(false);
-  const [selectedAttrs, setSelectedAttrs] = useState<Record<string, string>>({});
+  const [selectedAttrs, setSelectedAttrs] = useState<Record<string, string[]>>({});
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const sentinelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setCategory(initialCategory);
-    setVisibleCount(PAGE_SIZE);
   }, [initialCategory]);
 
   useEffect(() => {
     setSort(initialSort);
   }, [initialSort]);
 
-  const { minCatalogPrice, maxCatalogPrice } = useMemo(() => {
+  useEffect(() => {
+    setQuery(initialQuery);
+  }, [initialQuery]);
+
+  const demoPriceRange = useMemo(() => {
     if (!products.length) return { minCatalogPrice: 0, maxCatalogPrice: 0 };
     const prices = products.map((p) => p.priceMinor);
     return {
@@ -1351,33 +1458,16 @@ export function GadjetCatalog({
     };
   }, [products]);
 
-  const [maxPriceMinor, setMaxPriceMinor] = useState<number>(maxCatalogPrice);
+  const [maxPriceMinor, setMaxPriceMinor] = useState<number>(demoPriceRange.maxCatalogPrice);
+  const [priceFilterActive, setPriceFilterActive] = useState(false);
 
   useEffect(() => {
-    setMaxPriceMinor(maxCatalogPrice);
-  }, [maxCatalogPrice]);
-
-  // Extract top dynamic facets from product options and filterable attributes
-  const dynamicFacets = useMemo(() => {
-    const map = new Map<string, Set<string>>();
-    for (const p of products) {
-      for (const opt of p.options || []) {
-        if (!map.has(opt.name)) map.set(opt.name, new Set());
-        for (const v of opt.values) map.get(opt.name)!.add(v.value);
-      }
-      for (const attr of p.details?.attributes || []) {
-        if (!attr.filterable) continue;
-        if (!map.has(attr.label)) map.set(attr.label, new Set());
-        map.get(attr.label)!.add(attr.value);
-      }
+    if (!priceFilterActive) {
+      setMaxPriceMinor(demoPriceRange.maxCatalogPrice);
     }
-    return [...map.entries()]
-      .filter(([, vals]) => vals.size >= 2 && vals.size <= 10)
-      .slice(0, 3)
-      .map(([name, vals]) => ({ name, values: [...vals] }));
-  }, [products]);
+  }, [demoPriceRange.maxCatalogPrice, priceFilterActive]);
 
-  const filtered = useMemo(() => {
+  const filteredDemo = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = products.filter((p) => {
       const col = collections.find((c) => c.id === p.collectionId);
@@ -1386,61 +1476,123 @@ export function GadjetCatalog({
         const hay = `${p.name} ${p.description} ${col?.name || ''} ${p.productType || ''}`.toLowerCase();
         if (!q.split(/\s+/).every((word) => hay.includes(word))) return false;
       }
-      if (maxCatalogPrice > 0 && p.priceMinor > maxPriceMinor) return false;
-      if (inStockOnly && !p.available) return false;
-      if (onSaleOnly && !p.presentation?.compareAtPriceMinor) return false;
-      for (const [facetName, facetVal] of Object.entries(selectedAttrs)) {
-        if (!facetVal) continue;
-        const hasOption = p.options?.some((o) => o.name === facetName && o.values.some((v) => v.value === facetVal));
-        const hasAttr = p.details?.attributes?.some((a) => a.label === facetName && a.value === facetVal);
-        if (!hasOption && !hasAttr) return false;
+      if (priceFilterActive && demoPriceRange.maxCatalogPrice > 0 && p.priceMinor > maxPriceMinor) return false;
+      if (inStockOnly && (!p.available || (p.variants?.length ? !p.variants.some(isVariantLocallyAvailable) : false))) return false;
+      if (
+        onSaleOnly &&
+        !Boolean(p.presentation?.compareAtPriceMinor && p.presentation.compareAtPriceMinor > p.priceMinor) &&
+        !Boolean(p.variants?.some((v) => v.compareAtPriceMinor && v.compareAtPriceMinor > v.sellingPriceMinor))
+      ) {
+        return false;
+      }
+      for (const [facetKey, facetVals] of Object.entries(selectedAttrs)) {
+        if (!facetVals.length) continue;
+        if (facetKey.startsWith('attr:')) {
+          const attrKey = facetKey.slice(5);
+          if (!p.details?.attributes?.some((a) => a.key === attrKey && facetVals.includes(a.value))) return false;
+        } else {
+          if (!p.options?.some((o) => o.name === facetKey && o.values.some((v) => facetVals.includes(v.value)))) return false;
+        }
       }
       return true;
     });
 
-    return [...list].sort((a, b) => {
-      if (sort === 'price-asc') return a.priceMinor - b.priceMinor;
-      if (sort === 'price-desc') return b.priceMinor - a.priceMinor;
-      if (sort === 'rating') return (b.presentation?.rating || 0) - (a.presentation?.rating || 0);
-      if (sort === 'newest') return Number(Boolean(b.presentation?.newArrival)) - Number(Boolean(a.presentation?.newArrival));
-      if (sort === 'name') return a.name.localeCompare(b.name);
-      return Number(Boolean(b.featured)) - Number(Boolean(a.featured));
-    });
-  }, [products, collections, category, query, maxPriceMinor, maxCatalogPrice, inStockOnly, onSaleOnly, selectedAttrs, sort]);
+    return sortCatalogItemsStable(list, sort);
+  }, [products, collections, category, query, priceFilterActive, maxPriceMinor, demoPriceRange.maxCatalogPrice, inStockOnly, onSaleOnly, selectedAttrs, sort]);
 
-  const visibleItems = filtered.slice(0, visibleCount);
-  const hasMore = visibleCount < filtered.length;
+  const queryState = useMemo(
+    () => ({
+      storeId: effectiveStoreId,
+      category,
+      sort,
+      search: query,
+      priceMax: priceFilterActive ? maxPriceMinor : undefined,
+      inStockOnly,
+      onSaleOnly,
+      selectedOpts: selectedAttrs,
+    }),
+    [effectiveStoreId, category, sort, query, priceFilterActive, maxPriceMinor, inStockOnly, onSaleOnly, selectedAttrs],
+  );
 
-  useEffect(() => {
-    if (!hasMore || !sentinelRef.current) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setVisibleCount((c) => Math.min(filtered.length, c + PAGE_SIZE));
-        }
-      },
-      { rootMargin: '200px' },
-    );
-    observer.observe(sentinelRef.current);
-    return () => observer.disconnect();
-  }, [hasMore, filtered.length]);
+  const loader = useCatalogLoader({
+    queryState,
+    demo: !canUseServer,
+    backendUrl,
+    demoFilteredItems: filteredDemo,
+    demoPageSize: PAGE_SIZE,
+    serverPageSize,
+  });
+
+  const { minCatalogPrice, maxCatalogPrice } = useMemo(() => {
+    const serverRange = loader.facets?.priceRange;
+    if (loader.isApiMode && serverRange && typeof serverRange.minMinor === 'number' && typeof serverRange.maxMinor === 'number') {
+      return {
+        minCatalogPrice: serverRange.minMinor,
+        maxCatalogPrice: serverRange.maxMinor,
+      };
+    }
+    return demoPriceRange;
+  }, [loader.isApiMode, loader.facets?.priceRange, demoPriceRange]);
+
+  // Extract top dynamic facets from server facets in API mode or snapshot products in demo mode
+  const dynamicFacets = useMemo(() => {
+    if (loader.isApiMode && loader.facets) {
+      const serverOptions = (loader.facets.options || []).slice(0, 3).map((opt) => ({
+        key: opt.key,
+        name: opt.label || opt.key,
+        values: (opt.values || []).slice(0, 10).map((v) => (typeof v === 'string' ? v : v.value)),
+      }));
+      const serverAttrs = (loader.facets.attributes || []).slice(0, 3).map((attr) => ({
+        key: `attr:${attr.key}`,
+        name: attr.label || attr.key,
+        values: (attr.values || []).slice(0, 10).map((v) => (typeof v === 'string' ? v : v.value)),
+      }));
+      return [...serverOptions, ...serverAttrs].filter((f) => f.values.length > 0);
+    }
+
+    const optMap = new Map<string, Set<string>>();
+    const attrMap = new Map<string, { label: string; values: Set<string> }>();
+    for (const p of products) {
+      for (const opt of p.options || []) {
+        if (!optMap.has(opt.name)) optMap.set(opt.name, new Set());
+        for (const v of opt.values) optMap.get(opt.name)!.add(v.value);
+      }
+      for (const attr of p.details?.attributes || []) {
+        if (!attr.filterable) continue;
+        if (!attrMap.has(attr.key)) attrMap.set(attr.key, { label: attr.label, values: new Set() });
+        attrMap.get(attr.key)!.values.add(attr.value);
+      }
+    }
+    const opts = [...optMap.entries()]
+      .filter(([, vals]) => vals.size >= 2 && vals.size <= 10)
+      .slice(0, 3)
+      .map(([name, vals]) => ({ key: name, name, values: [...vals] }));
+    const attrs = [...attrMap.entries()]
+      .filter(([, d]) => d.values.size >= 2 && d.values.size <= 10)
+      .slice(0, 3)
+      .map(([key, d]) => ({ key: `attr:${key}`, name: d.label, values: [...d.values] }));
+    return [...opts, ...attrs];
+  }, [loader.isApiMode, loader.facets, products]);
+
+  const visibleItems = loader.items;
+  const hasMore = loader.hasMore;
 
   const activeFilterCount =
     (category ? 1 : 0) +
     (query ? 1 : 0) +
     (inStockOnly ? 1 : 0) +
     (onSaleOnly ? 1 : 0) +
-    (maxCatalogPrice > 0 && maxPriceMinor < maxCatalogPrice ? 1 : 0) +
-    Object.values(selectedAttrs).filter(Boolean).length;
+    (priceFilterActive && maxCatalogPrice > 0 && maxPriceMinor < maxCatalogPrice ? 1 : 0) +
+    Object.values(selectedAttrs).filter((v) => v.length > 0).length;
 
   function clearAll() {
     setCategory('');
     setQuery('');
     setInStockOnly(false);
     setOnSaleOnly(false);
+    setPriceFilterActive(false);
     setMaxPriceMinor(maxCatalogPrice);
     setSelectedAttrs({});
-    setVisibleCount(PAGE_SIZE);
   }
 
   const filterPanel = (
@@ -1465,7 +1617,6 @@ export function GadjetCatalog({
             type="button"
             onClick={() => {
               setCategory('');
-              setVisibleCount(PAGE_SIZE);
             }}
             style={{
               textAlign: 'left',
@@ -1486,7 +1637,6 @@ export function GadjetCatalog({
               type="button"
               onClick={() => {
                 setCategory(c.slug);
-                setVisibleCount(PAGE_SIZE);
               }}
               style={{
                 textAlign: 'left',
@@ -1518,10 +1668,10 @@ export function GadjetCatalog({
             aria-label="Maximum price"
             min={minCatalogPrice}
             max={maxCatalogPrice}
-            value={maxPriceMinor}
+            value={Math.min(maxCatalogPrice, Math.max(minCatalogPrice, maxPriceMinor))}
             onChange={(e) => {
+              setPriceFilterActive(true);
               setMaxPriceMinor(Number(e.target.value));
-              setVisibleCount(PAGE_SIZE);
             }}
             style={{ width: '100%', accentColor: 'var(--gs-accent)' }}
           />
@@ -1541,7 +1691,6 @@ export function GadjetCatalog({
               checked={inStockOnly}
               onChange={(e) => {
                 setInStockOnly(e.target.checked);
-                setVisibleCount(PAGE_SIZE);
               }}
               style={{ accentColor: 'var(--gs-accent)' }}
             />
@@ -1553,7 +1702,6 @@ export function GadjetCatalog({
               checked={onSaleOnly}
               onChange={(e) => {
                 setOnSaleOnly(e.target.checked);
-                setVisibleCount(PAGE_SIZE);
               }}
               style={{ accentColor: 'var(--gs-accent)' }}
             />
@@ -1563,21 +1711,21 @@ export function GadjetCatalog({
       </div>
 
       {dynamicFacets.map((facet) => (
-        <div key={facet.name} className="gs-filter-group">
+        <div key={facet.key} className="gs-filter-group">
           <p className="gs-label-caps" style={{ marginBottom: 12 }}>{facet.name}</p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {facet.values.map((val) => {
-              const active = selectedAttrs[facet.name] === val;
+              const active = (selectedAttrs[facet.key] || []).includes(val);
               return (
                 <button
                   key={val}
                   type="button"
                   onClick={() => {
-                    setSelectedAttrs((prev) => ({
-                      ...prev,
-                      [facet.name]: prev[facet.name] === val ? '' : val,
-                    }));
-                    setVisibleCount(PAGE_SIZE);
+                    setSelectedAttrs((prev) => {
+                      const cur = prev[facet.key] || [];
+                      const next = cur.includes(val) ? cur.filter((item) => item !== val) : [...cur, val];
+                      return { ...prev, [facet.key]: next };
+                    });
                   }}
                   className={`gs-option-pill ${active ? 'is-selected' : ''}`}
                   style={{ padding: '6px 10px', fontSize: 12 }}
@@ -1605,7 +1753,6 @@ export function GadjetCatalog({
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              setVisibleCount(PAGE_SIZE);
             }}
             placeholder="Search products…"
             aria-label="Search products"
@@ -1674,8 +1821,8 @@ export function GadjetCatalog({
             <option value="newest">Newest</option>
             <option value="price-asc">Price: Low to High</option>
             <option value="price-desc">Price: High to Low</option>
-            <option value="rating">Top Rated</option>
-            <option value="name">Name: A–Z</option>
+            {!loader.isApiMode && <option value="rating">Top Rated</option>}
+            {!loader.isApiMode && <option value="name">Name: A–Z</option>}
           </select>
 
           <div
@@ -1734,16 +1881,33 @@ export function GadjetCatalog({
         <aside className="gs-shop-sidebar">{filterPanel}</aside>
 
         <div style={{ minWidth: 0, flex: 1 }}>
+          <p
+            role="status"
+            aria-live="polite"
+            style={{
+              position: 'absolute',
+              width: 1,
+              height: 1,
+              padding: 0,
+              margin: -1,
+              overflow: 'hidden',
+              clip: 'rect(0,0,0,0)',
+              whiteSpace: 'nowrap',
+              border: 0,
+            }}
+          >
+            {loader.announcement}
+          </p>
           <div style={{ marginBottom: 24, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <p style={{ fontSize: 14, color: 'var(--gs-ink-muted)' }}>
               <span className="gs-tabular" style={{ fontWeight: 600, color: 'var(--gs-ink)' }}>
-                {filtered.length}
+                {loader.isApiMode ? visibleItems.length : filteredDemo.length}
               </span>{' '}
-              product{filtered.length === 1 ? '' : 's'}
+              product{(loader.isApiMode ? visibleItems.length : filteredDemo.length) === 1 ? '' : 's'}
             </p>
           </div>
 
-          {filtered.length === 0 ? (
+          {loader.loading ? (
             <div
               style={{
                 borderRadius: 'var(--gs-radius-panel)',
@@ -1753,23 +1917,55 @@ export function GadjetCatalog({
                 textAlign: 'center',
               }}
             >
-              <Search size={28} style={{ color: 'var(--gs-ink-muted)', marginInline: 'auto', marginBottom: 12 }} />
-              <h2 style={{ fontSize: 20, fontWeight: 600 }}>No products match your filters</h2>
-              <p style={{ marginTop: 8, fontSize: 14, color: 'var(--gs-ink-muted)' }}>
-                Try removing a filter or two to see the full collection.
-              </p>
-              <button type="button" onClick={clearAll} className="gs-btn gs-btn-primary gs-btn-md" style={{ marginTop: 20 }}>
-                Clear all filters
-              </button>
+              <p style={{ fontSize: 14, color: 'var(--gs-ink-muted)' }}>Loading products...</p>
             </div>
+          ) : visibleItems.length === 0 ? (
+            loader.error ? (
+              <div
+                role="alert"
+                style={{
+                  borderRadius: 'var(--gs-radius-panel)',
+                  border: '1px solid var(--gs-line)',
+                  background: 'var(--gs-surface)',
+                  padding: '64px 24px',
+                  textAlign: 'center',
+                }}
+              >
+                <h2 style={{ fontSize: 20, fontWeight: 600 }}>Unable to load products</h2>
+                <p style={{ marginTop: 8, fontSize: 14, color: 'var(--gs-ink-muted)' }}>{loader.error}</p>
+                <button type="button" onClick={loader.retry} className="gs-btn gs-btn-primary gs-btn-md" style={{ marginTop: 20 }}>
+                  Retry
+                </button>
+              </div>
+            ) : (
+              <div
+                style={{
+                  borderRadius: 'var(--gs-radius-panel)',
+                  border: '1px solid var(--gs-line)',
+                  background: 'var(--gs-surface)',
+                  padding: '64px 24px',
+                  textAlign: 'center',
+                }}
+              >
+                <Search size={28} style={{ color: 'var(--gs-ink-muted)', marginInline: 'auto', marginBottom: 12 }} />
+                <h2 style={{ fontSize: 20, fontWeight: 600 }}>No products match your filters</h2>
+                <p style={{ marginTop: 8, fontSize: 14, color: 'var(--gs-ink-muted)' }}>
+                  Try removing a filter or two to see the full collection.
+                </p>
+                <button type="button" onClick={clearAll} className="gs-btn gs-btn-primary gs-btn-md" style={{ marginTop: 20 }}>
+                  Clear all filters
+                </button>
+              </div>
+            )
           ) : view === 'list' ? (
-            <div>
+            <div data-testid="catalog-products">
               {visibleItems.map((p) => {
                 const col = collections.find((c) => c.id === p.collectionId);
                 return (
-                  <article key={p.id} className="gs-list-row">
+                  <article key={p.id} className="gs-list-row" data-product-id={p.id}>
                     <Link
                       href={href(basePath, `/products/${p.slug}`)}
+                      onClick={loader.recordProductNavigation}
                       style={{
                         position: 'relative',
                         display: 'block',
@@ -1784,7 +1980,11 @@ export function GadjetCatalog({
                     <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
                       <p className="gs-label-caps">{col?.name || p.productType || 'Collection'}</p>
                       <h3 style={{ marginTop: 4, fontSize: 20, fontWeight: 600 }}>
-                        <Link href={href(basePath, `/products/${p.slug}`)} style={{ textDecoration: 'none', color: 'var(--gs-ink)' }}>
+                        <Link
+                          href={href(basePath, `/products/${p.slug}`)}
+                          onClick={loader.recordProductNavigation}
+                          style={{ textDecoration: 'none', color: 'var(--gs-ink)' }}
+                        >
                           {p.name}
                         </Link>
                       </h3>
@@ -1805,7 +2005,7 @@ export function GadjetCatalog({
               })}
             </div>
           ) : (
-            <div className="gs-grid">
+            <div className="gs-grid" data-testid="catalog-products">
               {visibleItems.map((p, i) => (
                 <GadjetProductCard
                   key={p.id}
@@ -1813,19 +2013,34 @@ export function GadjetCatalog({
                   collection={collections.find((c) => c.id === p.collectionId)}
                   basePath={basePath}
                   eager={i < 4}
+                  onNavigate={loader.recordProductNavigation}
                 />
               ))}
             </div>
           )}
 
-          {hasMore && (
-            <div ref={sentinelRef} style={{ marginTop: 40, display: 'flex', justifyContent: 'center' }}>
+          {loader.error && visibleItems.length > 0 && (
+            <div role="alert" style={{ marginTop: 40, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+              <p style={{ fontSize: 14, color: 'var(--gs-danger)' }}>{loader.error}</p>
+              <button type="button" onClick={loader.retry} className="gs-btn gs-btn-outline gs-btn-md">
+                Retry
+              </button>
+            </div>
+          )}
+
+          {hasMore && !loader.error && (
+            <div ref={loader.sentinelRef} style={{ marginTop: 40, display: 'flex', justifyContent: 'center' }}>
               <button
                 type="button"
-                onClick={() => setVisibleCount((c) => Math.min(filtered.length, c + PAGE_SIZE))}
+                onClick={loader.loadMore}
+                disabled={loader.loadingMore}
                 className="gs-btn gs-btn-outline gs-btn-md"
               >
-                Load more ({filtered.length - visibleItems.length} remaining)
+                {loader.loadingMore
+                  ? 'Loading...'
+                  : loader.isApiMode
+                    ? 'Load more'
+                    : `Load more (${filteredDemo.length - visibleItems.length} remaining)`}
               </button>
             </div>
           )}

@@ -24,6 +24,8 @@ import type {
   StorefrontSnapshot,
 } from '../../types';
 import { formatMinorAmount } from '../../money';
+import { extractVariantParam } from '../../product-variants';
+import { catalogPageSizeFromQuery } from '../../catalog-loader';
 import { readableInk } from '../../validation';
 import { searchProducts } from '../../search-products';
 import { CartPage, CheckoutPage, ConfirmationPage, TrackingPage } from '../../ui/commerce';
@@ -103,12 +105,14 @@ export function GadjetStorefront({
         navigation={config.navigation}
         copy={config.copy}
         basePath={basePath}
+        demo={demo}
+        backendUrl={backendUrl}
       />
 
       {plan.route.kind === 'home' && <Home snapshot={snapshot} plan={plan} basePath={basePath} />}
 
       {(plan.route.kind === 'shop' || plan.route.kind === 'collection') && (
-        <Shop plan={plan} snapshot={snapshot} basePath={basePath} />
+        <Shop plan={plan} snapshot={snapshot} basePath={basePath} demo={demo} backendUrl={backendUrl} />
       )}
 
       {plan.route.kind === 'product' && plan.product && (
@@ -119,6 +123,7 @@ export function GadjetStorefront({
           collections={snapshot.collections}
           motion={config.tokens.motion}
           basePath={basePath}
+          initialVariantId={extractVariantParam(plan.route.query || '')}
         />
       )}
 
@@ -147,6 +152,8 @@ export function GadjetStorefront({
           merchantPhone={merchant.phone}
           whatsappCheckoutEnabled={snapshot.runtime?.paymentMethods?.whatsapp ?? snapshot.runtime?.whatsappCheckoutEnabled}
           payOnlineEnabled={snapshot.runtime?.paymentMethods?.gateway ?? snapshot.runtime?.payOnlineEnabled}
+          demo={demo}
+          backendUrl={backendUrl}
         />
       )}
 
@@ -162,13 +169,24 @@ export function GadjetStorefront({
           whatsappCheckoutEnabled={snapshot.runtime?.paymentMethods?.whatsapp ?? snapshot.runtime?.whatsappCheckoutEnabled}
           payOnlineEnabled={snapshot.runtime?.paymentMethods?.gateway ?? snapshot.runtime?.payOnlineEnabled}
           payOnDeliveryEnabled={snapshot.runtime?.paymentMethods?.pod ?? snapshot.runtime?.payOnDeliveryEnabled}
+          bankTransferEnabled={snapshot.runtime?.paymentMethods?.bank_transfer??false}
+          allowPickup={snapshot.runtime?.allowPickup}
+          deliveryMode={snapshot.runtime?.deliveryMode}
+          deliveryZones={snapshot.runtime?.deliveryZones}
           backendUrl={backendUrl}
         />
       )}
 
       {plan.route.kind === 'confirmation' && <ConfirmationPage storeId={merchant.id} basePath={basePath} demo={demo} />}
 
-      {plan.route.kind === 'tracking' && <TrackingPage storeId={merchant.id} demo={demo} />}
+      {plan.route.kind === 'tracking' && (
+        <TrackingPage
+          storeId={merchant.id}
+          demo={demo}
+          backendUrl={backendUrl}
+          initialReference={new URLSearchParams(plan.route.query || '').get('reference') || ''}
+        />
+      )}
 
       {plan.route.kind === 'policy' && (
         <main className="gs-container" style={{ paddingBlock: 64, maxWidth: 820 }}>
@@ -905,10 +923,14 @@ function Shop({
   plan,
   snapshot,
   basePath,
+  demo,
+  backendUrl,
 }: {
   plan: PagePlan;
   snapshot: StorefrontSnapshot;
   basePath: string;
+  demo: boolean;
+  backendUrl: string;
 }) {
   const params = new URLSearchParams(plan.route.query || '');
   const category = plan.route.kind === 'collection' ? plan.collection?.slug || '' : params.get('category') || '';
@@ -935,10 +957,15 @@ function Shop({
       <GadjetCatalog
         products={snapshot.products}
         collections={snapshot.collections}
+        storeId={snapshot.merchant.id}
         currency={snapshot.merchant.currency}
         basePath={basePath}
+        demo={demo}
+        backendUrl={backendUrl}
         initialCategory={category}
         initialSort={params.get('sort') || 'featured'}
+        serverPageSize={catalogPageSizeFromQuery(plan.route.query || '')}
+        initialQuery={params.get('q') || ''}
       />
     </main>
   );
@@ -951,6 +978,7 @@ function ProductPage({
   collections,
   motion,
   basePath,
+  initialVariantId,
 }: {
   product: Product;
   merchant: Merchant;
@@ -958,6 +986,7 @@ function ProductPage({
   collections: Collection[];
   motion?: 'full' | 'subtle' | 'none';
   basePath: string;
+  initialVariantId?: string;
 }) {
   const category = collections.find((c) => c.id === product.collectionId);
   const related = products
@@ -984,8 +1013,14 @@ function ProductPage({
       </nav>
 
       <div className="gs-pdp-grid">
-        <GadjetProductGallery product={product} motion={motion} />
-        <GadjetBuyBox product={product} merchant={merchant} collection={category} basePath={basePath} />
+        <GadjetProductGallery product={product} motion={motion} initialVariantId={initialVariantId} />
+        <GadjetBuyBox
+          product={product}
+          merchant={merchant}
+          collection={category}
+          basePath={basePath}
+          initialVariantId={initialVariantId}
+        />
       </div>
 
       <GadjetProductTabs product={product} />
@@ -1089,7 +1124,7 @@ function Contact({ merchant, config, basePath }: { merchant: Merchant; config: S
             <h2 className="gs-label-caps" style={{ marginBottom: 14 }}>Quick links</h2>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <Link href={path(basePath, '/shop')} className="gs-footer-link">Shop all products</Link>
-              <Link href={path(basePath, '/tracking')} className="gs-footer-link">Track order</Link>
+              <Link href={path(basePath, '/track-order')} className="gs-footer-link">Track order</Link>
             </div>
           </div>
         </aside>
@@ -1195,7 +1230,7 @@ function GadjetFooter({
             <div>
               <p className="gs-label-caps" style={{ marginBottom: 16 }}>Support</p>
               <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <li><Link href={path(basePath, '/tracking')} className="gs-link-underline gs-footer-link">Track Order</Link></li>
+                <li><Link href={path(basePath, '/track-order')} className="gs-link-underline gs-footer-link">Track Order</Link></li>
                 <li><Link href={path(basePath, '/contact')} className="gs-link-underline gs-footer-link">Contact</Link></li>
                 {merchant.policies.shipping && (
                   <li><Link href={path(basePath, '/policies/shipping')} className="gs-link-underline gs-footer-link">Shipping</Link></li>

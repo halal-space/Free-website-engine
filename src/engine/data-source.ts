@@ -1,10 +1,10 @@
 import { MOCK_STORES } from './mock-data';
 import { getMockPublishedSnapshot } from './mock-publishing';
 import { NestBackendStorefrontGateway } from './backend-gateway';
-import { assertSnapshot, isValidStoreId, normalizeHost } from './validation';
-import type { StorefrontSnapshot } from './types';
+import { assertPublicProduct, assertSnapshot, isValidStoreId, normalizeHost } from './validation';
+import type { Product, StorefrontSnapshot } from './types';
 
-export { assertSnapshot, isValidStoreId, normalizeHost } from './validation';
+export { assertPublicProduct, assertSnapshot, isValidStoreId, normalizeHost } from './validation';
 
 export interface StorefrontDataSource {
   resolveHost(host: string): Promise<string | null>;
@@ -12,6 +12,11 @@ export interface StorefrontDataSource {
     storeId: string,
     previewToken?: string,
   ): Promise<StorefrontSnapshot | null>;
+  getPublicProduct?(
+    storeId: string,
+    slugOrId: string,
+    previewToken?: string,
+  ): Promise<Product | null | undefined>;
 }
 
 export interface BackendStorefrontGateway {
@@ -21,6 +26,12 @@ export interface BackendStorefrontGateway {
   ): Promise<string | null>;
   getPublishedStorefront(
     storeId: string,
+    signal: AbortSignal,
+    previewToken?: string,
+  ): Promise<unknown>;
+  getPublicProduct?(
+    storeId: string,
+    slugOrId: string,
     signal: AbortSignal,
     previewToken?: string,
   ): Promise<unknown>;
@@ -58,6 +69,10 @@ export class MockStorefrontDataSource implements StorefrontDataSource {
   }
 }
 
+function stripInternalStockThreshold(product:Product):Product{
+  return {...product,...(product.variants?{variants:product.variants.map(({lowStockThreshold:_,...variant})=>variant)}:{})};
+}
+
 export class ApiStorefrontDataSource implements StorefrontDataSource {
   constructor(
     private readonly gateway: BackendStorefrontGateway,
@@ -91,7 +106,7 @@ export class ApiStorefrontDataSource implements StorefrontDataSource {
       );
       if (value !== null) {
         assertSnapshot(value, storeId);
-        return value;
+        return {...value,products:value.products.map(stripInternalStockThreshold)};
       }
     } catch (error) {
       if (process.env.NODE_ENV === 'production' || storeId !== '019078a3-1111-7567-8901-abcdef111111') {
@@ -112,6 +127,21 @@ export class ApiStorefrontDataSource implements StorefrontDataSource {
     }
 
     return null;
+  }
+
+  async getPublicProduct(
+    storeId: string,
+    slugOrId: string,
+    previewToken?: string,
+  ): Promise<Product | null | undefined> {
+    if (!isValidStoreId(storeId) || !slugOrId.trim()) return null;
+    if (!this.gateway.getPublicProduct) return undefined;
+    const value = await this.withTimeout((signal) =>
+      this.gateway.getPublicProduct!(storeId, slugOrId.trim(), signal, previewToken),
+    );
+    if (value === null) return null;
+    assertPublicProduct(value, storeId);
+    return stripInternalStockThreshold(value);
   }
 
   private async withTimeout<T>(

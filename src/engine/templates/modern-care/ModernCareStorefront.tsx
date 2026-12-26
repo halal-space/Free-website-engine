@@ -42,6 +42,8 @@ import {
   ProductCard,
   ProductDetailView,
 } from '../../ui/ModernCareClient';
+import { extractVariantParam } from '../../product-variants';
+import { catalogPageSizeFromQuery } from '../../catalog-loader';
 import { searchProducts } from '../../search-products';
 
 const path = (base: string, part: string) => `${base}${part === '/' ? '' : part}` || '/';
@@ -95,6 +97,8 @@ export function ModernCareStorefront({
         announcements={config.announcements || []}
         copy={config.copy}
         basePath={basePath}
+        demo={demo}
+        backendUrl={backendUrl}
       />
       {plan.route.kind === 'home' && <Home snapshot={snapshot} plan={plan} basePath={basePath} />}
       {(plan.route.kind === 'shop' || plan.route.kind === 'collection') && (
@@ -103,9 +107,11 @@ export function ModernCareStorefront({
       {plan.route.kind === 'product' && plan.product && (
         <ProductPage
           product={plan.product}
+          merchant={merchant}
           products={snapshot.products}
           collections={snapshot.collections}
           basePath={basePath}
+          initialVariantId={extractVariantParam(plan.route.query || '')}
         />
       )}
       {plan.route.kind === 'about' && <About merchant={merchant} config={config} basePath={basePath} />}
@@ -130,6 +136,8 @@ export function ModernCareStorefront({
           merchantPhone={merchant.phone}
           whatsappCheckoutEnabled={snapshot.runtime?.paymentMethods?.whatsapp ?? snapshot.runtime?.whatsappCheckoutEnabled}
           payOnlineEnabled={snapshot.runtime?.paymentMethods?.gateway ?? snapshot.runtime?.payOnlineEnabled}
+          demo={demo}
+          backendUrl={backendUrl}
         />
       )}
       {plan.route.kind === 'checkout' && (
@@ -144,11 +152,22 @@ export function ModernCareStorefront({
           whatsappCheckoutEnabled={snapshot.runtime?.paymentMethods?.whatsapp ?? snapshot.runtime?.whatsappCheckoutEnabled}
           payOnlineEnabled={snapshot.runtime?.paymentMethods?.gateway ?? snapshot.runtime?.payOnlineEnabled}
           payOnDeliveryEnabled={snapshot.runtime?.paymentMethods?.pod ?? snapshot.runtime?.payOnDeliveryEnabled}
+          bankTransferEnabled={snapshot.runtime?.paymentMethods?.bank_transfer??false}
+          allowPickup={snapshot.runtime?.allowPickup}
+          deliveryMode={snapshot.runtime?.deliveryMode}
+          deliveryZones={snapshot.runtime?.deliveryZones}
           backendUrl={backendUrl}
         />
       )}
       {plan.route.kind === 'confirmation' && <ConfirmationPage storeId={merchant.id} basePath={basePath} demo={demo} />}
-      {plan.route.kind === 'tracking' && <TrackingPage storeId={merchant.id} demo={demo} />}
+      {plan.route.kind === 'tracking' && (
+        <TrackingPage
+          storeId={merchant.id}
+          demo={demo}
+          backendUrl={backendUrl}
+          initialReference={new URLSearchParams(plan.route.query || '').get('reference') || ''}
+        />
+      )}
       {plan.route.kind === 'policy' && (
         <SimplePage eyebrow="Store Policy" title={plan.title}>
           <p>{plan.policy}</p>
@@ -595,6 +614,7 @@ function Shop({
         backendUrl={backendUrl}
         initialCategory={category}
         initialSort={params.get('sort') || 'featured'}
+        serverPageSize={catalogPageSizeFromQuery(plan.route.query || '')}
         initialQuery={params.get('q') || ''}
         filterNote={snapshot.config.copy?.filterNote}
       />
@@ -730,14 +750,18 @@ function ProductAccordions({ product }: { product: Product }) {
 
 function ProductPage({
   product,
+  merchant,
   products,
   collections,
   basePath,
+  initialVariantId,
 }: {
   product: Product;
+  merchant: Merchant;
   products: Product[];
   collections: Collection[];
   basePath: string;
+  initialVariantId?: string;
 }) {
   const category = collections.find((item) => item.id === product.collectionId);
   const details = product.presentation;
@@ -760,7 +784,13 @@ function ProductPage({
         )}
         <strong>{product.name}</strong>
       </nav>
-      <ProductDetailView product={product} category={category}>
+      <ProductDetailView
+        product={product}
+        merchant={merchant}
+        category={category}
+        basePath={basePath}
+        initialVariantId={initialVariantId}
+      >
         <ProductAccordions product={product} />
       </ProductDetailView>
       {Boolean(details?.reviews?.length) && (

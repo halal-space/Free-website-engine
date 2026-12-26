@@ -3,9 +3,14 @@ export type CartOffers = { promoCode: string | null; giftNote: string };
 export interface QuoteTotals {
   subtotalMinor: number;
   discountMinor: number;
-  shippingMinor: number;
-  taxMinor: number;
-  totalMinor: number;
+  shippingMinor: number | null;
+  taxMinor: number | null;
+  totalMinor: number | null;
+  taxMode?: 'disabled' | 'exclusive' | 'inclusive' | null;
+  taxRateBps?: number | null;
+  deliveryReason?: string | null;
+  deliveryLabel?: string | null;
+  promoApplied?: { code: string; discountMinor: number } | null;
 }
 
 const emptyOffers: CartOffers = { promoCode: null, giftNote: '' };
@@ -39,13 +44,36 @@ export function resolvePromoCode(code: string): string | null {
 }
 
 export function previewCartTotals(subtotalMinor: number, quote?: Partial<QuoteTotals> | null): QuoteTotals {
-  if (quote && typeof quote.totalMinor === 'number') {
+  if (quote) {
+    const shippingMinor =
+      quote.shippingMinor === null
+        ? null
+        : typeof quote.shippingMinor === 'number'
+          ? quote.shippingMinor
+          : 0;
+    const totalMinor =
+      quote.totalMinor === null
+        ? null
+        : typeof quote.totalMinor === 'number'
+          ? Math.max(0, quote.totalMinor)
+          : null;
+    const taxMinor =
+      quote.taxMinor === null
+        ? null
+        : typeof quote.taxMinor === 'number'
+          ? quote.taxMinor
+          : 0;
     return {
       subtotalMinor: typeof quote.subtotalMinor === 'number' ? quote.subtotalMinor : subtotalMinor,
       discountMinor: typeof quote.discountMinor === 'number' ? quote.discountMinor : 0,
-      shippingMinor: typeof quote.shippingMinor === 'number' ? quote.shippingMinor : 0,
-      taxMinor: typeof quote.taxMinor === 'number' ? quote.taxMinor : 0,
-      totalMinor: Math.max(0, quote.totalMinor),
+      shippingMinor,
+      taxMinor,
+      totalMinor,
+      taxMode: quote.taxMode ?? null,
+      taxRateBps: quote.taxRateBps ?? null,
+      deliveryReason: quote.deliveryReason ?? null,
+      deliveryLabel: quote.deliveryLabel ?? null,
+      promoApplied: quote.promoApplied ?? null,
     };
   }
   return {
